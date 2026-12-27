@@ -30,11 +30,142 @@ tags:
     description: 骑手资料、听单状态、待抢配送池、抢单取送和骑手 SSE
   - name: Customer Tracking
     description: 顾客订单履约快照与订单 SSE
+  - name: Store Catalog
+    description: 顾客搜店搜菜与门店可售菜单
+  - name: Customer Addresses
+    description: 当前顾客的收货地址簿
+  - name: Cart
+    description: 当前顾客按门店隔离的购物车
   - name: Customer Orders
-    description: 当前顾客的订单列表
+    description: 当前顾客的订单列表、两步锁单、付款与未付取消
   - name: Reviews
     description: 送达后的订单评价与多图晒图
+  - name: Media
+    description: 商家菜品图片与顾客评价晒图上传及同源读取
+  - name: Merchant Menu
+    description: 当前授权门店的分类与菜品管理
 paths:
+  /api/addresses:
+    get:
+      tags:
+        - Customer Addresses
+      summary: 获取当前顾客地址簿
+      description: 按默认地址优先、最近更新时间倒序返回当前顾客的全部收货地址。
+      operationId: listCustomerAddresses
+      responses:
+        '200':
+          description: 当前顾客地址列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CustomerAddressListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      tags:
+        - Customer Addresses
+      summary: 新增收货地址
+      description: '首个地址自动设为默认；显式提交 `isDefault: true` 会取消其他默认地址。'
+      operationId: createCustomerAddress
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CustomerAddressCreateRequest'
+            example:
+              label: Home
+              recipientName: Alex Morgan
+              recipientPhone: '13800001001'
+              city: Shanghai
+              addressLine: 88 West Nanjing Road, Apt 602
+              isDefault: true
+      responses:
+        '201':
+          description: 新地址
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CustomerAddressResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/addresses/{addressId}:
+    patch:
+      tags:
+        - Customer Addresses
+      summary: 更新收货地址
+      description: 仅当前顾客拥有的地址可更新；允许局部更新字段并切换默认地址。
+      operationId: updateCustomerAddress
+      parameters:
+        - name: addressId
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CustomerAddressUpdateRequest'
+      responses:
+        '200':
+          description: 更新后的地址
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CustomerAddressResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      tags:
+        - Customer Addresses
+      summary: 删除收货地址
+      description: 物理删除地址；历史订单继续使用下单快照。删除默认地址后会提升最近更新的剩余地址。
+      operationId: deleteCustomerAddress
+      parameters:
+        - name: addressId
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      responses:
+        '200':
+          description: 删除后的地址列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CustomerAddressListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
   /api/auth/register:
     post:
       tags:
@@ -192,6 +323,176 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/cart:
+    get:
+      tags:
+        - Cart
+      summary: 获取当前门店购物车
+      description: 仅返回通过菜品分类关联到指定门店的当前顾客购物车项。
+      operationId: getCart
+      parameters:
+        - name: storeId
+          in: query
+          required: true
+          description: 当前点单门店 ID。
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      responses:
+        '200':
+          description: 当前门店购物车
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CartResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/cart/items/{itemId}:
+    put:
+      tags:
+        - Cart
+      summary: 设置菜品数量
+      description: |
+        新增或覆盖当前顾客购物车中的菜品数量。菜品必须存在且可售、门店必须营业；
+        数量范围为 1 至 99，超限返回 400。
+      operationId: setCartItemQuantity
+      parameters:
+        - name: itemId
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CartItemQuantityRequest'
+      responses:
+        '200':
+          description: 更新后的门店购物车
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CartResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      tags:
+        - Cart
+      summary: 移除购物车菜品
+      description: 删除当前顾客购物车中的指定菜品，即使菜品已下架或门店已打烊也可移除。
+      operationId: deleteCartItem
+      parameters:
+        - name: itemId
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      responses:
+        '200':
+          description: 移除后的门店购物车
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CartResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/stores:
+    get:
+      security: []
+      tags:
+        - Store Catalog
+      summary: 搜店搜菜
+      description: |
+        支持按城市与关键词搜索营业中的门店。关键词同时匹配门店名称、菜系或
+        在售菜品名称；匹配菜品的门店会附带对应菜品摘要。
+      operationId: searchStores
+      parameters:
+        - name: city
+          in: query
+          required: false
+          description: 城市名称，忽略首尾空白与大小写。
+          schema:
+            type: string
+            maxLength: 60
+        - name: keyword
+          in: query
+          required: false
+          description: 门店、菜系或菜品关键词。
+          schema:
+            type: string
+            maxLength: 80
+      responses:
+        '200':
+          description: 匹配门店列表，营业门店优先
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StoreSearchResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/stores/{storeId}/menu:
+    get:
+      security: []
+      tags:
+        - Store Catalog
+      summary: 获取门店菜单
+      description: 返回门店基础信息、全部分类及菜品，顾客端可据此展示售罄状态。
+      operationId: getStoreMenu
+      parameters:
+        - name: storeId
+          in: path
+          required: true
+          description: 门店 ID。
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      responses:
+        '200':
+          description: 门店菜单
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StoreMenuResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/InternalError'
   /api/couriers/me:
@@ -590,7 +891,7 @@ paths:
       summary: 订阅顾客订单 SSE
       description: |
         仅订单所有者可订阅。连接建立后先发送 `connected`；订单状态变化后推送
-        `order-status`，客户端结合 REST 快照刷新进度条和真实地图组件。
+        `order-status`，客户端结合 REST 快照刷新进度条和 SVG 模拟配送进度。
       operationId: streamOrderTracking
       parameters:
         - $ref: '#/components/parameters/OrderId'
@@ -634,7 +935,461 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/InternalError'
+  /api/files:
+    post:
+      tags:
+        - Media
+      summary: 上传受控媒体图片
+      description: |
+        经营销品图片用途 `MENU_ITEM` 上传时，当前会话必须为商家且拥有 `storeId`
+        对应门店授权；该路径写入 `quickbite-media/items/{storeId}/` 前缀。
+        评价晒图用途 `REVIEW` 要求当前会话为顾客，并写入
+        `quickbite-media/reviews/` 前缀。
+
+        单张文件最大 5 MB，只接受实际文件签名匹配的 JPEG、PNG、WebP；
+        伪造 `Content-Type`、SVG、GIF 与其他内容返回 `400`。上传成功后返回
+        可写入菜单或评价元数据的对象路径，以及浏览器可直接访问的同源 URL。
+      operationId: uploadFile
+      parameters:
+        - name: purpose
+          in: query
+          required: true
+          description: 媒体用途；菜品图片还需提交授权门店 `storeId`。
+          schema:
+            $ref: '#/components/schemas/MediaPurpose'
+        - name: storeId
+          in: query
+          required: false
+          description: 菜品图片所属授权门店 ID；`MENU_ITEM` 时必填。
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+                - file
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: 单张不超过 5 MB 的 JPEG、PNG 或 WebP 图片。
+      responses:
+        '201':
+          description: 已写入 MinIO 的受控图片
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FileUploadResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/files/items/{storeId}/{fileName}:
+    get:
+      security: []
+      tags:
+        - Media
+      summary: 读取门店菜品图片
+      description: 无名鉴权读取受控菜品前缀图片，文件名只允许上传接口生成的 JPEG、PNG、WebP。
+      operationId: getMenuItemImage
+      parameters:
+        - name: storeId
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+        - name: fileName
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 105
+            pattern: '^[A-Za-z0-9][A-Za-z0-9_-]{0,100}\.(jpg|png|webp)$'
+      responses:
+        '200':
+          description: 图片二进制内容
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            image/png:
+              schema:
+                type: string
+                format: binary
+            image/webp:
+              schema:
+                type: string
+                format: binary
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/files/reviews/{year}/{month}/{fileName}:
+    get:
+      security: []
+      tags:
+        - Media
+      summary: 读取评价晒图
+      description: 无名鉴权读取受控评价前缀图片，文件名只允许上传接口生成的 JPEG、PNG、WebP。
+      operationId: getReviewImage
+      parameters:
+        - name: year
+          in: path
+          required: true
+          description: 评价图片归档的四位年份。
+          schema:
+            type: string
+            pattern: '^\d{4}$'
+        - name: month
+          in: path
+          required: true
+          description: 评价图片归档的两位月份。
+          schema:
+            type: string
+            pattern: '^(0[1-9]|1[0-2])$'
+        - name: fileName
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 105
+            pattern: '^[A-Za-z0-9][A-Za-z0-9_-]{0,100}\.(jpg|png|webp)$'
+      responses:
+        '200':
+          description: 图片二进制内容
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            image/png:
+              schema:
+                type: string
+                format: binary
+            image/webp:
+              schema:
+                type: string
+                format: binary
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/merchant/stores/{storeId}/menu:
+    get:
+      tags:
+        - Merchant Menu
+      summary: 获取当前门店完整菜单
+      description: |
+        当前会话必须为商家，且对路径 `storeId` 拥有 `merchant_store` 管理授权。
+        返回门店资料、两级分类以及包含下架菜品的完整菜单快照。
+      operationId: getMerchantMenu
+      parameters:
+        - $ref: '#/components/parameters/StoreId'
+      responses:
+        '200':
+          description: 当前授权门店完整菜单
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StoreMenuResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/merchant/stores/{storeId}/menu/categories:
+    post:
+      tags:
+        - Merchant Menu
+      summary: 新增门店菜单分类
+      description: |
+        创建一级或二级分类；`parentId` 必须属于当前门店且本身为一级分类，
+        因此分类最多两级。成功后返回最新完整菜单快照。
+      operationId: createMerchantMenuCategory
+      parameters:
+        - $ref: '#/components/parameters/StoreId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MenuCategoryCreateRequest'
+            example:
+              name: Seasonal Specials
+              parentId: null
+              sortOrder: 5
+      responses:
+        '201':
+          description: 新增分类后的完整菜单
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StoreMenuResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/merchant/stores/{storeId}/menu/categories/{categoryId}:
+    patch:
+      tags:
+        - Merchant Menu
+      summary: 修改门店菜单分类
+      description: 修改当前授权门店分类名称或排序，省略字段保持原值；成功后返回完整菜单快照。
+      operationId: updateMerchantMenuCategory
+      parameters:
+        - $ref: '#/components/parameters/StoreId'
+        - name: categoryId
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MenuCategoryUpdateRequest'
+            example:
+              name: Rice Bowls
+              sortOrder: 1
+      responses:
+        '200':
+          description: 更新分类后的完整菜单
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StoreMenuResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      tags:
+        - Merchant Menu
+      summary: 物理删除空分类
+      description: |
+        仅允许删除没有子分类且没有菜品的当前门店分类。存在关联数据时返回 `409`，
+        不删除任何记录；成功后返回最新完整菜单快照。
+      operationId: deleteMerchantMenuCategory
+      parameters:
+        - $ref: '#/components/parameters/StoreId'
+        - name: categoryId
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      responses:
+        '200':
+          description: 删除分类后的完整菜单
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StoreMenuResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/merchant/stores/{storeId}/menu/items:
+    post:
+      tags:
+        - Merchant Menu
+      summary: 新增门店菜品
+      description: |
+        在当前授权门店的指定分类下创建菜品。`imageUrl` 可省略；若提供，必须来自
+        `POST /api/files?purpose=MENU_ITEM&storeId=...` 返回的当前门店受控路径。
+        成功后返回最新完整菜单快照。
+      operationId: createMerchantMenuItem
+      parameters:
+        - $ref: '#/components/parameters/StoreId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MenuItemCreateRequest'
+            example:
+              categoryId: 7
+              name: Herbal Roast Chicken
+              description: Roasted chicken, jasmine rice, and greens.
+              price: 32.00
+              imageUrl: quickbite-media/items/1/7c9e6679-7425-40de-944b-e07fc1f90ae7.jpg
+              isAvailable: true
+      responses:
+        '201':
+          description: 新增菜品后的完整菜单
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StoreMenuResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/merchant/stores/{storeId}/menu/items/{itemId}:
+    patch:
+      tags:
+        - Merchant Menu
+      summary: 修改门店菜品
+      description: |
+        部分更新当前授权门店的菜品。普通字段为 `null` 时保持原值；`description`
+        与 `imageUrl` 为 `null` 时保持原值，空字符串时清除为 `null`，非空图片路径
+        必须属于当前 `storeId` 的受控前缀。成功后返回最新完整菜单快照。
+      operationId: updateMerchantMenuItem
+      parameters:
+        - $ref: '#/components/parameters/StoreId'
+        - name: itemId
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MenuItemUpdateRequest'
+            example:
+              isAvailable: false
+              imageUrl: quickbite-media/items/1/7c9e6679-7425-40de-944b-e07fc1f90ae7.jpg
+      responses:
+        '200':
+          description: 更新菜品后的完整菜单
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StoreMenuResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      tags:
+        - Merchant Menu
+      summary: 物理删除门店菜品
+      description: |
+        删除当前授权门店的菜品并返回最新完整菜单；历史订单继续使用 `order_item`
+        中的菜名与单价快照。
+      operationId: deleteMerchantMenuItem
+      parameters:
+        - $ref: '#/components/parameters/StoreId'
+        - name: itemId
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      responses:
+        '200':
+          description: 删除菜品后的完整菜单
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StoreMenuResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
   /api/orders:
+    post:
+      tags:
+        - Customer Orders
+      summary: 从当前门店购物车锁单
+      description: |
+        在单个事务内锁定当前顾客购物车、校验门店营业与菜品可售、读取本人地址快照、
+        写入 `PENDING_PAYMENT` 订单及 `order_item`，并仅清除本次已锁定购物车项。
+        空购物车、打烊门店、不可售菜品或重复结算返回 `409`。
+      operationId: createOrder
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateOrderRequest'
+            example:
+              storeId: 1
+              addressId: 1
+              remark: No cilantro
+      responses:
+        '201':
+          description: 已锁定待付款订单
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CustomerOrderDetailResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
     get:
       tags:
         - Customer Orders
@@ -654,6 +1409,96 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/orders/{orderId}:
+    get:
+      tags:
+        - Customer Orders
+      summary: 获取当前顾客订单详情
+      description: 仅订单所有者可读取，包含订单快照与明细，用于确认页和收银台。
+      operationId: getCustomerOrder
+      parameters:
+        - $ref: '#/components/parameters/OrderId'
+      responses:
+        '200':
+          description: 当前顾客订单详情
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CustomerOrderDetailResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/orders/{orderId}/pay:
+    post:
+      tags:
+        - Customer Orders
+      summary: 支付待付款订单
+      description: |
+        仅订单所有者可在 `PENDING_PAYMENT` 状态完成一次模拟支付。条件更新写入
+        `PAID`、支付方式与付款时间；重复支付或已取消返回 `409`，提交后发布统一状态事件。
+      operationId: payOrder
+      parameters:
+        - $ref: '#/components/parameters/OrderId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PayOrderRequest'
+            example:
+              paymentMethod: CARD
+      responses:
+        '200':
+          description: 已付款订单
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CustomerOrderDetailResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/orders/{orderId}/cancel:
+    post:
+      tags:
+        - Customer Orders
+      summary: 取消未付款订单
+      description: |
+        仅订单所有者可取消 `PENDING_PAYMENT` 订单并推进至 `CANCELLED`；
+        已付款、已取消或不存在分别返回对应错误。
+      operationId: cancelOrder
+      parameters:
+        - $ref: '#/components/parameters/OrderId'
+      responses:
+        '200':
+          description: 已取消订单
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CustomerOrderDetailResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
         '500':
           $ref: '#/components/responses/InternalError'
   /api/orders/{orderId}/reviews:
@@ -763,6 +1608,118 @@ components:
         format: int64
         minimum: 1
   schemas:
+    CustomerAddress:
+      type: object
+      required:
+        - addressId
+        - label
+        - recipientName
+        - recipientPhone
+        - city
+        - addressLine
+        - isDefault
+        - createdAt
+        - updatedAt
+      properties:
+        addressId:
+          type: integer
+          format: int64
+        label:
+          type: string
+        recipientName:
+          type: string
+        recipientPhone:
+          type: string
+        city:
+          type: string
+        addressLine:
+          type: string
+        isDefault:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    CustomerAddressCreateRequest:
+      type: object
+      required:
+        - label
+        - recipientName
+        - recipientPhone
+        - city
+        - addressLine
+      properties:
+        label:
+          type: string
+          minLength: 1
+          maxLength: 40
+        recipientName:
+          type: string
+          minLength: 1
+          maxLength: 80
+        recipientPhone:
+          type: string
+          minLength: 1
+          maxLength: 30
+        city:
+          type: string
+          minLength: 1
+          maxLength: 60
+        addressLine:
+          type: string
+          minLength: 1
+          maxLength: 255
+        isDefault:
+          type: boolean
+          description: 是否设为默认地址；省略时首个地址自动默认，其余为 false。
+    CustomerAddressUpdateRequest:
+      type: object
+      description: 所有字段均可省略。
+      properties:
+        label:
+          type: string
+          minLength: 1
+          maxLength: 40
+        recipientName:
+          type: string
+          minLength: 1
+          maxLength: 80
+        recipientPhone:
+          type: string
+          minLength: 1
+          maxLength: 30
+        city:
+          type: string
+          minLength: 1
+          maxLength: 60
+        addressLine:
+          type: string
+          minLength: 1
+          maxLength: 255
+        isDefault:
+          type: boolean
+    CustomerAddressResponse:
+      allOf:
+        - $ref: '#/components/schemas/SuccessMeta'
+        - type: object
+          required:
+            - data
+          properties:
+            data:
+              $ref: '#/components/schemas/CustomerAddress'
+    CustomerAddressListResponse:
+      allOf:
+        - $ref: '#/components/schemas/SuccessMeta'
+        - type: object
+          required:
+            - data
+          properties:
+            data:
+              type: array
+              items:
+                $ref: '#/components/schemas/CustomerAddress'
     UserRole:
       type: string
       description: 用户角色，与 `app_user.role` 和 Session 角色一致。
@@ -911,6 +1868,267 @@ components:
               type: object
               nullable: true
               example: null
+    CartItemQuantityRequest:
+      type: object
+      required:
+        - quantity
+      properties:
+        quantity:
+          type: integer
+          minimum: 1
+          maximum: 99
+    CartItem:
+      type: object
+      required:
+        - itemId
+        - categoryId
+        - name
+        - price
+        - quantity
+        - lineTotal
+        - isAvailable
+      properties:
+        itemId:
+          type: integer
+          format: int64
+        categoryId:
+          type: integer
+          format: int64
+        name:
+          type: string
+        description:
+          type: string
+          nullable: true
+        price:
+          type: number
+          format: double
+          minimum: 0
+        imageUrl:
+          type: string
+          nullable: true
+        quantity:
+          type: integer
+          minimum: 1
+          maximum: 99
+        lineTotal:
+          type: number
+          format: double
+          minimum: 0
+        isAvailable:
+          type: boolean
+    Cart:
+      type: object
+      required:
+        - storeId
+        - storeName
+        - storeOpen
+        - items
+        - subtotal
+        - totalQuantity
+      properties:
+        storeId:
+          type: integer
+          format: int64
+        storeName:
+          type: string
+        storeOpen:
+          type: boolean
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/CartItem'
+        subtotal:
+          type: number
+          format: double
+          minimum: 0
+        totalQuantity:
+          type: integer
+          minimum: 0
+    CartResponse:
+      allOf:
+        - $ref: '#/components/schemas/SuccessMeta'
+        - type: object
+          required:
+            - data
+          properties:
+            data:
+              $ref: '#/components/schemas/Cart'
+    StoreSearchDish:
+      type: object
+      required:
+        - itemId
+        - name
+        - price
+      properties:
+        itemId:
+          type: integer
+          format: int64
+        name:
+          type: string
+        price:
+          type: number
+          format: double
+          minimum: 0
+        imageUrl:
+          type: string
+          nullable: true
+          description: 菜品图片访问路径；未配置时为 null。
+    StoreSummary:
+      type: object
+      required:
+        - storeId
+        - name
+        - city
+        - address
+        - phone
+        - openingHours
+        - isOpen
+        - matchingItems
+      properties:
+        storeId:
+          type: integer
+          format: int64
+        name:
+          type: string
+        cuisineType:
+          type: string
+          nullable: true
+        description:
+          type: string
+          nullable: true
+        logoUrl:
+          type: string
+          nullable: true
+        city:
+          type: string
+        address:
+          type: string
+        phone:
+          type: string
+        openingHours:
+          type: string
+        isOpen:
+          type: boolean
+        matchingItems:
+          type: array
+          description: 关键词命中的在售菜品；未按菜品搜索时为空数组。
+          items:
+            $ref: '#/components/schemas/StoreSearchDish'
+    StoreSearchResponse:
+      allOf:
+        - $ref: '#/components/schemas/SuccessMeta'
+        - type: object
+          required:
+            - data
+          properties:
+            data:
+              type: array
+              items:
+                $ref: '#/components/schemas/StoreSummary'
+    MenuCategory:
+      type: object
+      required:
+        - categoryId
+        - name
+        - sortOrder
+      properties:
+        categoryId:
+          type: integer
+          format: int64
+        name:
+          type: string
+        parentId:
+          type: integer
+          format: int64
+          nullable: true
+          description: 父分类 ID；一级分类为 null。
+        sortOrder:
+          type: integer
+          minimum: 0
+    StoreMenuItem:
+      type: object
+      required:
+        - itemId
+        - categoryId
+        - name
+        - price
+        - isAvailable
+      properties:
+        itemId:
+          type: integer
+          format: int64
+        categoryId:
+          type: integer
+          format: int64
+        name:
+          type: string
+        description:
+          type: string
+          nullable: true
+        price:
+          type: number
+          format: double
+          minimum: 0
+        imageUrl:
+          type: string
+          nullable: true
+        isAvailable:
+          type: boolean
+          description: 是否可加入购物车；false 表示已售罄或下架。
+    StoreMenu:
+      type: object
+      required:
+        - storeId
+        - name
+        - city
+        - address
+        - phone
+        - openingHours
+        - isOpen
+        - categories
+        - items
+      properties:
+        storeId:
+          type: integer
+          format: int64
+        name:
+          type: string
+        cuisineType:
+          type: string
+          nullable: true
+        description:
+          type: string
+          nullable: true
+        logoUrl:
+          type: string
+          nullable: true
+        city:
+          type: string
+        address:
+          type: string
+        phone:
+          type: string
+        openingHours:
+          type: string
+        isOpen:
+          type: boolean
+        categories:
+          type: array
+          items:
+            $ref: '#/components/schemas/MenuCategory'
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/StoreMenuItem'
+    StoreMenuResponse:
+      allOf:
+        - $ref: '#/components/schemas/SuccessMeta'
+        - type: object
+          required:
+            - data
+          properties:
+            data:
+              $ref: '#/components/schemas/StoreMenu'
     CourierProfile:
       type: object
       required:
@@ -1236,16 +2454,16 @@ components:
           $ref: '#/components/schemas/OrderStatus'
         storeName:
           type: string
-          description: 取餐门店名称，供真实地图组件展示。
+          description: 取餐门店名称，供追踪页展示。
         storeCity:
           type: string
-          description: 取餐门店所在城市，后端发送给前端用于地理编码。
+          description: 取餐门店所在城市，用于路线摘要展示。
         storeAddress:
           type: string
-          description: 取餐门店街道地址，后端发送给前端用于地理编码。
+          description: 取餐门店街道地址，用于路线摘要展示。
         deliveryAddress:
           type: string
-          description: 顾客收货地址，后端发送给前端用于地理编码与路线规划。
+          description: 顾客收货地址，用于路线摘要展示。
         assignedAt:
           type: string
           format: date-time
@@ -1322,6 +2540,287 @@ components:
           type: string
           format: date-time
           description: 配送池变化发生时间，UTC ISO-8601。
+    MediaPurpose:
+      type: string
+      description: 同一上传入口允许的受控媒体用途。
+      enum:
+        - MENU_ITEM
+        - REVIEW
+    FileUpload:
+      type: object
+      required:
+        - path
+        - url
+        - contentType
+        - size
+      properties:
+        path:
+          type: string
+          minLength: 1
+          maxLength: 255
+          example: quickbite-media/items/1/7c9e6679-7425-40de-944b-e07fc1f90ae7.jpg
+          description: 写入 `menu_item.image_url` 或 `review_image.image_url` 的受控路径。
+        url:
+          type: string
+          minLength: 1
+          maxLength: 255
+          example: /api/files/items/1/7c9e6679-7425-40de-944b-e07fc1f90ae7.jpg
+          description: 浏览器可直接访问的同源图片 URL。
+        contentType:
+          type: string
+          enum:
+            - image/jpeg
+            - image/png
+            - image/webp
+          description: 按实际文件签名识别出的 MIME 类型。
+        size:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 5242880
+          description: 图片实际字节数。
+    FileUploadResponse:
+      allOf:
+        - $ref: '#/components/schemas/SuccessMeta'
+        - type: object
+          required:
+            - data
+          properties:
+            data:
+              $ref: '#/components/schemas/FileUpload'
+    MenuCategoryCreateRequest:
+      type: object
+      required:
+        - name
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+          description: 分类名称，去除首尾空白后不能为空。
+        parentId:
+          type: integer
+          format: int64
+          minimum: 1
+          nullable: true
+          description: 父分类 ID；仅允许当前门店的一级分类，一级分类传 null 或省略。
+        sortOrder:
+          type: integer
+          minimum: 0
+          maximum: 9999
+          default: 0
+          description: 展示顺序。
+    MenuCategoryUpdateRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+          description: 新分类名称；省略时保持原值。
+        sortOrder:
+          type: integer
+          minimum: 0
+          maximum: 9999
+          description: 新展示顺序；省略时保持原值。
+    MenuItemCreateRequest:
+      type: object
+      required:
+        - categoryId
+        - name
+        - price
+      properties:
+        categoryId:
+          type: integer
+          format: int64
+          minimum: 1
+          description: 当前授权门店的分类 ID。
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+          description: 菜品名称。
+        description:
+          type: string
+          maxLength: 500
+          nullable: true
+          description: 菜品描述；空白值写为 null。
+        price:
+          type: number
+          format: double
+          exclusiveMinimum: true
+          minimum: 0
+          maximum: 99999999.99
+          description: 售价，最多两位小数。
+        imageUrl:
+          type: string
+          maxLength: 255
+          nullable: true
+          description: 当前门店菜品图片受控路径；可省略。
+        isAvailable:
+          type: boolean
+          default: true
+          description: 是否可售。
+    MenuItemUpdateRequest:
+      type: object
+      properties:
+        categoryId:
+          type: integer
+          format: int64
+          minimum: 1
+          description: 当前授权门店的新分类 ID；省略时保持原值。
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+          description: 新菜品名称；省略时保持原值。
+        description:
+          type: string
+          maxLength: 500
+          nullable: true
+          description: null 保持原值，空字符串清除，非空值替换描述。
+        price:
+          type: number
+          format: double
+          exclusiveMinimum: true
+          minimum: 0
+          maximum: 99999999.99
+          description: 新售价，最多两位小数；省略时保持原值。
+        imageUrl:
+          type: string
+          maxLength: 255
+          nullable: true
+          description: null 保持原值，空字符串清除，非空值必须为当前门店受控图片路径。
+        isAvailable:
+          type: boolean
+          description: 新可售状态；省略时保持原值。
+    PaymentMethod:
+      type: string
+      description: 模拟收银台支持的支付方式。
+      enum:
+        - CARD
+        - WALLET
+        - CASH
+    CreateOrderRequest:
+      type: object
+      required:
+        - storeId
+        - addressId
+      properties:
+        storeId:
+          type: integer
+          format: int64
+          minimum: 1
+        addressId:
+          type: integer
+          format: int64
+          minimum: 1
+        remark:
+          type: string
+          maxLength: 255
+          nullable: true
+          description: 可选订单备注；空白值写为 null。
+    PayOrderRequest:
+      type: object
+      required:
+        - paymentMethod
+      properties:
+        paymentMethod:
+          $ref: '#/components/schemas/PaymentMethod'
+    CustomerOrderItem:
+      type: object
+      required:
+        - orderItemId
+        - itemName
+        - unitPrice
+        - quantity
+      properties:
+        orderItemId:
+          type: integer
+          format: int64
+        itemId:
+          type: integer
+          format: int64
+          nullable: true
+          description: 原菜品 ID；菜品被物理删除后为 null，订单仍保留名称与单价快照。
+        itemName:
+          type: string
+        unitPrice:
+          type: number
+          format: double
+          minimum: 0
+        quantity:
+          type: integer
+          minimum: 1
+          maximum: 99
+    CustomerOrderDetail:
+      type: object
+      required:
+        - orderId
+        - storeId
+        - storeName
+        - status
+        - contactName
+        - contactPhone
+        - deliveryAddress
+        - totalAmount
+        - createdAt
+        - updatedAt
+        - items
+      properties:
+        orderId:
+          type: integer
+          format: int64
+        storeId:
+          type: integer
+          format: int64
+        storeName:
+          type: string
+        status:
+          $ref: '#/components/schemas/OrderStatus'
+        contactName:
+          type: string
+        contactPhone:
+          type: string
+        deliveryAddress:
+          type: string
+        remark:
+          type: string
+          nullable: true
+        totalAmount:
+          type: number
+          format: double
+          minimum: 0
+        paymentMethod:
+          type: string
+          nullable: true
+          enum:
+            - CARD
+            - WALLET
+            - CASH
+        paidAt:
+          type: string
+          format: date-time
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/CustomerOrderItem'
+    CustomerOrderDetailResponse:
+      allOf:
+        - $ref: '#/components/schemas/SuccessMeta'
+        - type: object
+          required:
+            - data
+          properties:
+            data:
+              $ref: '#/components/schemas/CustomerOrderDetail'
     CustomerOrderSummary:
       type: object
       required:

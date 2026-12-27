@@ -1,7 +1,12 @@
 import { ApiRequestError } from '@/shared/api/request'
 import type { AuthUser, LoginRequest, RegisterRequest } from '@/shared/api/generated/models'
+import {
+  getCurrentUser,
+  login,
+  logout,
+  registerAccount,
+} from '@/shared/api/generated/endpoints/auth/auth'
 import { useQuery, type QueryClient } from '@tanstack/vue-query'
-import { fetchCurrentUser, loginAccount, logoutAccount, registerAccountRequest } from './api'
 
 export const authQueryKeys = {
   current: ['auth', 'current'] as const,
@@ -16,7 +21,7 @@ export function useCurrentUserQuery() {
     queryKey: authQueryKeys.current,
     queryFn: async ({ signal }) => {
       try {
-        return await fetchCurrentUser(signal)
+        return (await getCurrentUser({ signal })).data
       } catch (error) {
         if (isUnauthorized(error)) return null
         throw error
@@ -26,11 +31,18 @@ export function useCurrentUserQuery() {
   })
 }
 
+async function clearSessionQueries(queryClient: QueryClient): Promise<void> {
+  const isBusinessQuery = (query: { queryKey: readonly unknown[] }) => query.queryKey[0] !== 'auth'
+  await queryClient.cancelQueries({ predicate: isBusinessQuery })
+  queryClient.removeQueries({ predicate: isBusinessQuery })
+}
+
 export async function signInWithPassword(
   queryClient: QueryClient,
   request: LoginRequest,
 ): Promise<AuthUser> {
-  const user = await loginAccount(request)
+  const user = (await login(request)).data
+  await clearSessionQueries(queryClient)
   queryClient.setQueryData(authQueryKeys.current, user)
   return user
 }
@@ -39,15 +51,17 @@ export async function registerAccountAndSignIn(
   queryClient: QueryClient,
   request: RegisterRequest,
 ): Promise<AuthUser> {
-  const user = await registerAccountRequest(request)
+  const user = (await registerAccount(request)).data
+  await clearSessionQueries(queryClient)
   queryClient.setQueryData(authQueryKeys.current, user)
   return user
 }
 
 export async function signOutCurrentUser(queryClient: QueryClient): Promise<void> {
   try {
-    await logoutAccount()
+    await logout()
   } finally {
+    await clearSessionQueries(queryClient)
     queryClient.setQueryData(authQueryKeys.current, null)
   }
 }
