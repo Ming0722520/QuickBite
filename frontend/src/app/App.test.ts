@@ -1,6 +1,7 @@
 import App from '@/app/App.vue'
 import { createAppQueryClient } from '@/app/query-client'
 import { createAppRouter } from '@/app/router'
+import type { CustomerOrderSummary } from '@/shared/api/generated/models'
 import { setLocale } from '@/shared/i18n'
 import { VueQueryPlugin } from '@tanstack/vue-query'
 import { flushPromises, mount } from '@vue/test-utils'
@@ -97,5 +98,70 @@ describe('application shell and routing', () => {
 
     expect(router.currentRoute.value.path).toBe('/')
     expect(router.currentRoute.value.name).toBe('home')
+  })
+
+  it('opens customer orders automatically for the signed-in customer', async () => {
+    const order: CustomerOrderSummary = {
+      orderId: 1010,
+      storeId: 1,
+      storeName: 'QuickBite Central Kitchen',
+      status: 'READY',
+      totalAmount: 50,
+      itemCount: 2,
+      deliveryAddress: '88 West Nanjing Road, Apt 602, Shanghai',
+      paidAt: '2026-12-27T04:58:00Z',
+      createdAt: '2026-12-27T04:55:00Z',
+      updatedAt: '2026-12-27T05:00:00Z',
+    }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input)
+        if (url.endsWith('/api/auth/me')) {
+          return jsonResponse({
+            code: 0,
+            message: 'ok',
+            data: {
+              userId: 1,
+              email: null,
+              fullName: 'Alex Morgan',
+              phone: '13800001001',
+              role: 'CUSTOMER',
+            },
+          })
+        }
+        if (url.endsWith('/api/orders')) {
+          return jsonResponse({ code: 0, message: 'ok', data: [order] })
+        }
+        return jsonResponse({ code: 0, message: 'ok', data: null })
+      }),
+    )
+
+    const router = createAppRouter(createMemoryHistory())
+    await router.push('/')
+    await router.isReady()
+
+    const wrapper = mount(App, {
+      global: {
+        plugins: [router, [VueQueryPlugin, { queryClient: createAppQueryClient() }]],
+      },
+    })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('View my orders')
+    expect(wrapper.find('input[type="number"]').exists()).toBe(false)
+
+    const viewOrdersButton = wrapper
+      .findAll('button')
+      .find((button) => button.text().trim() === 'View my orders')
+    if (!viewOrdersButton) throw new Error('View my orders button was not found')
+    await viewOrdersButton.trigger('click')
+    await flushPromises()
+
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/orders'))
+    await vi.waitFor(() => {
+      expect(wrapper.text()).toContain('#1010')
+      expect(wrapper.text()).toContain('QuickBite Central Kitchen')
+    })
   })
 })
