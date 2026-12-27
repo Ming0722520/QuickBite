@@ -3,6 +3,14 @@ export type Locale = 'en' | 'zh'
 export interface MessageTexts {
   skipToContent: string
   workspace: string
+  navigation: string
+  home: string
+  merchantOrders: string
+  courierWorkspace: string
+  signIn: string
+  signOut: string
+  signedInAs: string
+  language: string
   foundation: string
   title: string
   subtitle: string
@@ -20,7 +28,6 @@ export interface MessageTexts {
   offline: string
   recheck: string
   lastChecked: string
-  language: string
 }
 
 export type MessageDictionary = Record<Locale, MessageTexts>
@@ -28,7 +35,15 @@ export type MessageDictionary = Record<Locale, MessageTexts>
 export const messages: MessageDictionary = {
   en: {
     skipToContent: 'Skip to main content',
-    workspace: 'Development workspace',
+    workspace: 'Operations',
+    navigation: 'Primary navigation',
+    home: 'Home',
+    merchantOrders: 'Merchant orders',
+    courierWorkspace: 'Courier',
+    signIn: 'Sign in',
+    signOut: 'Sign out',
+    signedInAs: 'Signed in as',
+    language: 'Interface language',
     foundation: 'Platform foundation',
     title: 'QuickBite',
     subtitle: 'A working shell for the ordering and delivery platform.',
@@ -46,11 +61,18 @@ export const messages: MessageDictionary = {
     offline: 'Service check failed',
     recheck: 'Recheck',
     lastChecked: 'Last checked',
-    language: 'Interface language',
   },
   zh: {
     skipToContent: '跳到主要内容',
-    workspace: '开发工作区',
+    workspace: '运营工作台',
+    navigation: '主导航',
+    home: '首页',
+    merchantOrders: '商家订单',
+    courierWorkspace: '骑手工作台',
+    signIn: '登录',
+    signOut: '退出登录',
+    signedInAs: '当前用户',
+    language: '界面语言',
     foundation: '平台基础骨架',
     title: 'QuickBite',
     subtitle: '外卖点餐与配送平台的可运行项目骨架。',
@@ -68,6 +90,5 @@ export const messages: MessageDictionary = {
     offline: '服务检查失败',
     recheck: '重新检查',
     lastChecked: '上次检查',
-    language: '界面语言',
   },
 }
