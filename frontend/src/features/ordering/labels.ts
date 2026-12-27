@@ -3,8 +3,6 @@ import { computed, type ComputedRef } from 'vue'
 
 /** Bilingual dictionary owned by the ordering (store ordering & cashier) feature. */
 export interface OrderingLabels {
-  navHome: string
-  navOrders: string
   loading: string
   retry: string
   errorTitle: string
@@ -21,35 +19,14 @@ export interface OrderingLabels {
   backToHome: string
   backToMenu: string
   viewOrders: string
-
   signInTitle: string
   signInDescription: string
-  signInMissing: string
-  phoneLabel: string
-  phonePlaceholder: string
-  passwordLabel: string
   signInAction: string
-  signInPending: string
-  signInError: string
-  signOut: string
-  signedInAs: string
   customerOnlyTitle: string
   customerOnlyDescription: string
-  switchAccount: string
-  demoHint: string
-
-  statusPendingPayment: string
-  statusPaid: string
-  statusPreparing: string
-  statusReady: string
-  statusDelivering: string
-  statusDelivered: string
-  statusCancelled: string
-
   methodCard: string
   methodWallet: string
   methodCash: string
-
   homeHeroTitle: string
   homeHeroSubtitle: string
   searchLabel: string
@@ -66,7 +43,6 @@ export interface OrderingLabels {
   viewMenu: string
   noStoresTitle: string
   noStoresDescription: string
-
   menuBackStores: string
   menuHours: string
   menuPhone: string
@@ -74,13 +50,11 @@ export interface OrderingLabels {
   menuClosedNotice: string
   menuEmptyTitle: string
   menuEmptyDescription: string
-  menuUncategorized: string
   dishAdd: string
   dishSignInToAdd: string
   dishUnavailable: string
   dishDecrease: string
   dishIncrease: string
-
   cartOpen: string
   cartTitle: string
   cartStoreScopedHint: string
@@ -94,10 +68,8 @@ export interface OrderingLabels {
   cartRemoveItem: string
   cartUnavailableNotice: string
   cartStoreClosedNotice: string
-
   checkoutTitle: string
   checkoutSubtitle: string
-  checkoutStore: string
   checkoutItems: string
   checkoutAddressTitle: string
   checkoutAddressEmptyTitle: string
@@ -117,11 +89,9 @@ export interface OrderingLabels {
   checkoutUnavailableTitle: string
   checkoutUnavailableDescription: string
   checkoutAddressRequired: string
-
   cashierTitle: string
   cashierSubtitle: string
   cashierOrderNumber: string
-  cashierStatus: string
   cashierPaymentMethod: string
   payCard: string
   payCardHint: string
@@ -146,29 +116,8 @@ export interface OrderingLabels {
   cashierRemark: string
   cashierOrderTime: string
   cashierPaidAt: string
-  cashierItems: string
   cashierTotal: string
   cashierPaidWith: string
-
-  ordersTitle: string
-  ordersSubtitle: string
-  ordersFilterLabel: string
-  ordersFilterAll: string
-  ordersEmptyTitle: string
-  ordersEmptyDescription: string
-  ordersEmptyFilteredTitle: string
-  ordersEmptyFilteredDescription: string
-  ordersPay: string
-  ordersCancel: string
-  ordersCancelConfirm: string
-  ordersCancelPending: string
-  ordersOrderedAt: string
-  ordersItems: string
-  ordersTotal: string
-  ordersAddress: string
-  ordersContact: string
-  ordersRemark: string
-
   columnItem: string
   columnQuantity: string
   columnUnitPrice: string
@@ -177,8 +126,6 @@ export interface OrderingLabels {
 
 export const orderingLabels: Record<'en' | 'zh', OrderingLabels> = {
   en: {
-    navHome: 'Order food',
-    navOrders: 'My orders',
     loading: 'Loading…',
     retry: 'Retry',
     errorTitle: 'Something went wrong',
@@ -199,29 +146,10 @@ export const orderingLabels: Record<'en' | 'zh', OrderingLabels> = {
 
     signInTitle: 'Sign in to order',
     signInDescription: 'Use a customer account to keep a cart, check out and pay for your orders.',
-    signInMissing: 'Enter your phone number and password to sign in.',
-    phoneLabel: 'Phone number',
-    phonePlaceholder: '13800001001',
-    passwordLabel: 'Password',
     signInAction: 'Sign in',
-    signInPending: 'Signing in',
-    signInError: 'Sign-in failed. Check your phone number and password.',
-    signOut: 'Sign out',
-    signedInAs: 'Signed in as {name}',
     customerOnlyTitle: 'Customer account required',
     customerOnlyDescription:
       'Ordering pages are available to customer accounts. Switch to a customer account to continue.',
-    switchAccount: 'Switch account',
-    demoHint: 'Demo customer: 13800001001 / demo1234',
-
-    statusPendingPayment: 'Pending payment',
-    statusPaid: 'Paid',
-    statusPreparing: 'Preparing',
-    statusReady: 'Ready for pickup',
-    statusDelivering: 'Delivering',
-    statusDelivered: 'Delivered',
-    statusCancelled: 'Cancelled',
-
     methodCard: 'Card',
     methodWallet: 'Wallet',
     methodCash: 'Cash',
@@ -250,7 +178,6 @@ export const orderingLabels: Record<'en' | 'zh', OrderingLabels> = {
       'This store is closed right now. You can browse the menu, but orders cannot be placed.',
     menuEmptyTitle: 'No dishes yet',
     menuEmptyDescription: 'This store has not published any dishes.',
-    menuUncategorized: 'More dishes',
     dishAdd: 'Add',
     dishSignInToAdd: 'Sign in to add',
     dishUnavailable: 'Unavailable',
@@ -274,7 +201,6 @@ export const orderingLabels: Record<'en' | 'zh', OrderingLabels> = {
     checkoutTitle: 'Confirm your order',
     checkoutSubtitle:
       'Review your items and delivery address. Submitting locks prices and clears this store’s cart.',
-    checkoutStore: 'Store',
     checkoutItems: 'Items',
     checkoutAddressTitle: 'Delivery address',
     checkoutAddressEmptyTitle: 'No delivery address',
@@ -301,7 +227,6 @@ export const orderingLabels: Record<'en' | 'zh', OrderingLabels> = {
     cashierTitle: 'Cashier',
     cashierSubtitle: 'Complete payment to start fulfilment.',
     cashierOrderNumber: 'Order #{id}',
-    cashierStatus: 'Status',
     cashierPaymentMethod: 'Payment method',
     payCard: 'Card',
     payCardHint: 'Pay with a bank card.',
@@ -328,28 +253,8 @@ export const orderingLabels: Record<'en' | 'zh', OrderingLabels> = {
     cashierRemark: 'Note',
     cashierOrderTime: 'Ordered at',
     cashierPaidAt: 'Paid at',
-    cashierItems: 'Items',
     cashierTotal: 'Total',
     cashierPaidWith: 'Paid with',
-
-    ordersTitle: 'My orders',
-    ordersSubtitle: 'Track current orders, pay unpaid ones, or review your order history.',
-    ordersFilterLabel: 'Filter by status',
-    ordersFilterAll: 'All',
-    ordersEmptyTitle: 'No orders yet',
-    ordersEmptyDescription: 'When you place an order it will appear here.',
-    ordersEmptyFilteredTitle: 'No orders in this status',
-    ordersEmptyFilteredDescription: 'Try another status filter.',
-    ordersPay: 'Pay now',
-    ordersCancel: 'Cancel order',
-    ordersCancelConfirm: 'Tap again to confirm cancel',
-    ordersCancelPending: 'Cancelling',
-    ordersOrderedAt: 'Ordered',
-    ordersItems: 'Items',
-    ordersTotal: 'Total',
-    ordersAddress: 'Delivery address',
-    ordersContact: 'Contact',
-    ordersRemark: 'Note',
 
     columnItem: 'Item',
     columnQuantity: 'Qty',
@@ -357,8 +262,6 @@ export const orderingLabels: Record<'en' | 'zh', OrderingLabels> = {
     columnTotal: 'Subtotal',
   },
   zh: {
-    navHome: '点餐',
-    navOrders: '我的订单',
     loading: '加载中…',
     retry: '重试',
     errorTitle: '加载失败',
@@ -378,28 +281,9 @@ export const orderingLabels: Record<'en' | 'zh', OrderingLabels> = {
 
     signInTitle: '登录后点餐',
     signInDescription: '请使用顾客账号保存购物车、结算并支付订单。',
-    signInMissing: '请输入手机号和密码后再登录。',
-    phoneLabel: '手机号',
-    phonePlaceholder: '13800001001',
-    passwordLabel: '密码',
     signInAction: '登录',
-    signInPending: '正在登录',
-    signInError: '登录失败，请检查手机号和密码。',
-    signOut: '退出登录',
-    signedInAs: '已登录：{name}',
     customerOnlyTitle: '需要顾客账号',
     customerOnlyDescription: '点餐页面仅限顾客账号使用，请切换为顾客账号后继续。',
-    switchAccount: '切换账号',
-    demoHint: '演示顾客：13800001001 / demo1234',
-
-    statusPendingPayment: '待付款',
-    statusPaid: '已付款',
-    statusPreparing: '备餐中',
-    statusReady: '待取餐',
-    statusDelivering: '配送中',
-    statusDelivered: '已送达',
-    statusCancelled: '已取消',
-
     methodCard: '银行卡',
     methodWallet: '钱包余额',
     methodCash: '现金',
@@ -428,7 +312,6 @@ export const orderingLabels: Record<'en' | 'zh', OrderingLabels> = {
     menuClosedNotice: '该门店当前已打烊，可浏览菜单但暂不可下单。',
     menuEmptyTitle: '暂无菜品',
     menuEmptyDescription: '该门店尚未上架菜品。',
-    menuUncategorized: '更多菜品',
     dishAdd: '加入购物车',
     dishSignInToAdd: '登录后加购',
     dishUnavailable: '已下架',
@@ -451,7 +334,6 @@ export const orderingLabels: Record<'en' | 'zh', OrderingLabels> = {
 
     checkoutTitle: '确认订单',
     checkoutSubtitle: '请核对商品与收货地址。提交后将锁定商品与价格，并清空本店购物车。',
-    checkoutStore: '门店',
     checkoutItems: '商品',
     checkoutAddressTitle: '收货地址',
     checkoutAddressEmptyTitle: '暂无收货地址',
@@ -476,7 +358,6 @@ export const orderingLabels: Record<'en' | 'zh', OrderingLabels> = {
     cashierTitle: '收银台',
     cashierSubtitle: '完成付款后商家开始备餐。',
     cashierOrderNumber: '订单 #{id}',
-    cashierStatus: '状态',
     cashierPaymentMethod: '付款方式',
     payCard: '银行卡',
     payCardHint: '使用银行卡付款。',
@@ -501,28 +382,8 @@ export const orderingLabels: Record<'en' | 'zh', OrderingLabels> = {
     cashierRemark: '备注',
     cashierOrderTime: '下单时间',
     cashierPaidAt: '付款时间',
-    cashierItems: '商品',
     cashierTotal: '合计',
     cashierPaidWith: '付款方式',
-
-    ordersTitle: '我的订单',
-    ordersSubtitle: '跟进当前订单、继续支付未付订单或查看历史记录。',
-    ordersFilterLabel: '按状态筛选',
-    ordersFilterAll: '全部',
-    ordersEmptyTitle: '暂无订单',
-    ordersEmptyDescription: '下单后可在本页查看订单记录。',
-    ordersEmptyFilteredTitle: '该状态下暂无订单',
-    ordersEmptyFilteredDescription: '请选择其他状态筛选。',
-    ordersPay: '去付款',
-    ordersCancel: '取消订单',
-    ordersCancelConfirm: '再次点击确认取消',
-    ordersCancelPending: '正在取消',
-    ordersOrderedAt: '下单时间',
-    ordersItems: '商品',
-    ordersTotal: '合计',
-    ordersAddress: '收货地址',
-    ordersContact: '联系人',
-    ordersRemark: '备注',
 
     columnItem: '商品',
     columnQuantity: '数量',

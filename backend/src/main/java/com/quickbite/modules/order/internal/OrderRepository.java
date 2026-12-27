@@ -10,10 +10,7 @@ import java.math.RoundingMode;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -294,58 +291,10 @@ public class OrderRepository {
         if (header.isEmpty()) {
             return Optional.empty();
         }
-        return Optional.of(assemble(header.get(), loadItems(orderId)));
+        return Optional.of(assemble(header.get(), mapItems(orderId)));
     }
 
-    /**
-     * 查询当前顾客的订单历史，按锁单时间与订单 ID 倒序排列。
-     *
-     * @param userId 顾客用户 ID
-     * @param status 可选状态筛选；为 {@code null} 时返回全部状态
-     * @return 订单基础快照列表，每张订单的明细按 {@code order_item_id} 排序
-     */
-    public List<OrderDetail> listByUser(long userId, OrderStatus status) {
-        String statusFilter = status == null ? "" : status.name();
-        List<OrderHeaderRow> headers = jdbcClient
-                .sql(
-                        """
-                        SELECT o.order_id,
-                               o.store_id,
-                               s.name AS store_name,
-                               o.status,
-                               o.contact_name,
-                               o.contact_phone,
-                               o.delivery_address,
-                               o.remark,
-                               o.total_amount,
-                               o.payment_method,
-                               o.paid_at,
-                               o.created_at,
-                               o.updated_at
-                          FROM orders o
-                          JOIN store s ON s.store_id = o.store_id
-                         WHERE o.user_id = :userId
-                           AND (:status = '' OR o.status = :status)
-                         ORDER BY o.created_at DESC, o.order_id DESC
-                        """)
-                .param("userId", userId)
-                .param("status", statusFilter)
-                .query((resultSet, rowNumber) -> mapHeaderRow(resultSet))
-                .list();
-        if (headers.isEmpty()) {
-            return List.of();
-        }
-        List<Long> orderIds = new ArrayList<>(headers.size());
-        for (OrderHeaderRow header : headers) {
-            orderIds.add(header.orderId());
-        }
-        Map<Long, List<OrderLine>> itemsByOrder = loadItems(orderIds);
-        return headers.stream()
-                .map(header -> assemble(header, itemsByOrder.getOrDefault(header.orderId(), List.of())))
-                .toList();
-    }
-
-    private List<OrderLine> loadItems(long orderId) {
+    private List<OrderLine> mapItems(long orderId) {
         return jdbcClient
                 .sql(
                         """
@@ -356,29 +305,7 @@ public class OrderRepository {
                         """)
                 .param("orderId", orderId)
                 .query((resultSet, rowNumber) -> mapItemRow(resultSet))
-                .list()
-                .stream()
-                .map(OrderItemRow::line)
-                .toList();
-    }
-
-    private Map<Long, List<OrderLine>> loadItems(List<Long> orderIds) {
-        List<OrderItemRow> rows = jdbcClient
-                .sql(
-                        """
-                        SELECT order_id, item_id, item_name, unit_price, quantity
-                          FROM order_item
-                         WHERE order_id IN (:orderIds)
-                         ORDER BY order_id, order_item_id
-                        """)
-                .param("orderIds", orderIds)
-                .query((resultSet, rowNumber) -> mapItemRow(resultSet))
                 .list();
-        Map<Long, List<OrderLine>> grouped = new LinkedHashMap<>();
-        for (OrderItemRow row : rows) {
-            grouped.computeIfAbsent(row.orderId(), ignored -> new ArrayList<>()).add(row.line());
-        }
-        return grouped;
     }
 
     private static OrderDetail assemble(OrderHeaderRow header, List<OrderLine> items) {
@@ -416,18 +343,16 @@ public class OrderRepository {
                 JdbcTime.instant(resultSet, "updated_at"));
     }
 
-    private static OrderItemRow mapItemRow(ResultSet resultSet) throws SQLException {
+    private static OrderLine mapItemRow(ResultSet resultSet) throws SQLException {
         BigDecimal unitPrice = resultSet.getBigDecimal("unit_price");
         int quantity = resultSet.getInt("quantity");
         BigDecimal lineTotal = unitPrice.multiply(BigDecimal.valueOf(quantity)).setScale(2, RoundingMode.HALF_UP);
-        return new OrderItemRow(
-                resultSet.getLong("order_id"),
-                new OrderLine(
-                        resultSet.getObject("item_id", Long.class),
-                        resultSet.getString("item_name"),
-                        unitPrice,
-                        quantity,
-                        lineTotal));
+        return new OrderLine(
+                resultSet.getObject("item_id", Long.class),
+                resultSet.getString("item_name"),
+                unitPrice,
+                quantity,
+                lineTotal);
     }
 
     private static AddressSnapshot mapAddress(ResultSet resultSet) throws SQLException {
@@ -483,8 +408,6 @@ public class OrderRepository {
             String city,
             String addressLine,
             boolean isDefault) {}
-
-    private record OrderItemRow(long orderId, OrderLine line) {}
 
     private record OrderHeaderRow(
             long orderId,

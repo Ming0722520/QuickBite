@@ -18,6 +18,9 @@ interface HomeLabels {
   customerTitle: string
   customerDescription: string
   openOrders: string
+  orderFoodTitle: string
+  orderFoodDescription: string
+  openStores: string
   merchantTitle: string
   merchantDescription: string
   openMerchant: string
@@ -41,6 +44,9 @@ const labels: Record<'en' | 'zh', HomeLabels> = {
     customerTitle: 'My orders',
     customerDescription: 'Browse orders placed with this account and open one for live tracking.',
     openOrders: 'View my orders',
+    orderFoodTitle: 'Order food',
+    orderFoodDescription: 'Browse stores and menus, build a cart and check out.',
+    openStores: 'Start an order',
     merchantTitle: 'Merchant order workbench',
     merchantDescription: 'Accept paid orders, prepare food and mark them ready for pickup.',
     openMerchant: 'Open merchant workbench',
@@ -62,6 +68,9 @@ const labels: Record<'en' | 'zh', HomeLabels> = {
     customerTitle: '我的订单',
     customerDescription: '查看当前账号下的全部订单，并打开订单查看实时履约进度。',
     openOrders: '查看我的订单',
+    orderFoodTitle: '开始点餐',
+    orderFoodDescription: '浏览门店和菜品，加入购物车并完成结算。',
+    openStores: '去点餐',
     merchantTitle: '商家订单工作台',
     merchantDescription: '接单备餐、标记出餐，并查看门店实时订单。',
     openMerchant: '打开商家工作台',
@@ -100,6 +109,10 @@ function openCourierWorkspace(): void {
 
 function openOrders(): void {
   void router.push('/orders')
+}
+
+function openStores(): void {
+  void router.push('/stores')
 }
 </script>
 
@@ -143,6 +156,23 @@ function openOrders(): void {
     </div>
 
     <div v-else class="qb-home-grid">
+      <article v-if="user.role === 'CUSTOMER'" class="qb-card qb-home-card">
+        <span class="qb-home-card__icon"><Store :size="21" aria-hidden="true" /></span>
+        <div>
+          <h2>{{ text.orderFoodTitle }}</h2>
+          <p>{{ text.orderFoodDescription }}</p>
+        </div>
+        <Button
+          type="button"
+          class="qb-button qb-button--primary"
+          data-variant="solid"
+          @click="openStores"
+        >
+          <Store :size="16" aria-hidden="true" />
+          <span>{{ text.openStores }}</span>
+        </Button>
+      </article>
+
       <article v-if="user.role === 'CUSTOMER'" class="qb-card qb-home-card">
         <span class="qb-home-card__icon"><MapPinned :size="21" aria-hidden="true" /></span>
         <div>

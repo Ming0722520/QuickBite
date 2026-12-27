@@ -1,78 +1,55 @@
 <script setup lang="ts">
-import {
-  AccountBar,
-  CheckoutView,
-  useOrderingLabels,
-  type OrderingRoute,
-} from '@/features/ordering'
+import { useCurrentUserQuery } from '@/features/auth'
+import { CheckoutView, useOrderingLabels } from '@/features/ordering'
 import { QbState } from '@/shared/ui'
 import { computed } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute } from 'vue-router'
 import { z } from 'zod'
+import { useOrderingNavigate } from './navigation'
 
 const storeIdSchema = z.coerce.number().int().positive()
 
 const route = useRoute()
-const router = useRouter()
 const labels = useOrderingLabels()
+const { navigate, openSignIn } = useOrderingNavigate()
 
 const storeId = computed<number | null>(() => {
   const parsed = storeIdSchema.safeParse(route.query.storeId)
   return parsed.success ? parsed.data : null
 })
 
-function handleNavigate(target: OrderingRoute): void {
-  switch (target.name) {
-    case 'home':
-      void router.push({ name: 'home' })
-      break
-    case 'store':
-      void router.push({ name: 'store', params: { id: String(target.storeId) } })
-      break
-    case 'checkout':
-      if (target.storeId !== storeId.value) {
-        void router.push({ name: 'checkout', query: { storeId: String(target.storeId) } })
-      }
-      break
-    case 'pay':
-      void router.push({ name: 'pay', params: { orderId: String(target.orderId) } })
-      break
-    case 'orders':
-      void router.push({ name: 'orders' })
-      break
-  }
-}
+const userQuery = useCurrentUserQuery()
+const user = computed(() => userQuery.data.value ?? null)
+const isCustomer = computed(() => user.value?.role === 'CUSTOMER')
 </script>
 
 <template>
   <div class="qb-page">
-    <nav class="mb-4 flex items-center gap-4 text-sm">
-      <RouterLink
-        to="/"
-        class="font-medium hover:underline"
-        active-class="text-[var(--ui-primary)] underline"
-      >
-        {{ labels.navHome }}
-      </RouterLink>
-      <RouterLink
-        to="/orders"
-        class="font-medium hover:underline"
-        active-class="text-[var(--ui-primary)] underline"
-      >
-        {{ labels.navOrders }}
-      </RouterLink>
-    </nav>
-
-    <AccountBar class="mb-3" />
-
-    <CheckoutView v-if="storeId !== null" :store-id="storeId" @navigate="handleNavigate" />
+    <p v-if="userQuery.isPending.value" class="text-sm text-[#52675c]" role="status">
+      {{ labels.loading }}
+    </p>
     <QbState
-      v-else
+      v-else-if="storeId === null"
       kind="empty"
       :title="labels.missingStoreTitle"
       :description="labels.missingStoreDescription"
       :action-label="labels.backToHome"
-      @action="router.push({ name: 'home' })"
+      @action="navigate({ name: 'stores' })"
     />
+    <QbState
+      v-else-if="!user"
+      kind="forbidden"
+      :title="labels.signInTitle"
+      :description="labels.signInDescription"
+      :action-label="labels.signInAction"
+      @action="openSignIn(route.fullPath)"
+    />
+    <QbState
+      v-else-if="!isCustomer"
+      kind="forbidden"
+      :title="labels.customerOnlyTitle"
+      :description="labels.customerOnlyDescription"
+    />
+    <CheckoutView v-else :store-id="storeId" @navigate="navigate" />
   </div>
 </template>

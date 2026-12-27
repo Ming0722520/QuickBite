@@ -1,7 +1,6 @@
 import type {
   CartItemAddRequest,
   CreateOrderRequest,
-  LoginRequest,
   PayOrderRequest,
 } from '@/shared/api/generated/models'
 import { useMutation, useQueryClient } from '@tanstack/vue-query'
@@ -15,31 +14,6 @@ import { orderingKeys } from './queries'
  * `409` conflict refetches the authoritative state *before* the error surfaces
  * to the caller so the UI never shows stale quantities or order status.
  */
-
-export function useLoginMutation() {
-  const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: (body: LoginRequest) => api.signIn(body),
-    onSuccess: (user) => {
-      queryClient.setQueryData(orderingKeys.session, user)
-    },
-  })
-}
-
-export function useLogoutMutation() {
-  const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: () => api.signOut(),
-    onSuccess: async () => {
-      queryClient.setQueryData(orderingKeys.session, null)
-      await Promise.all([
-        queryClient.removeQueries({ queryKey: orderingKeys.cartRoot }),
-        queryClient.removeQueries({ queryKey: orderingKeys.checkoutRoot }),
-        queryClient.removeQueries({ queryKey: orderingKeys.ordersRoot }),
-      ])
-    },
-  })
-}
 
 export function useAddCartItemMutation(storeId: () => number) {
   const queryClient = useQueryClient()
@@ -114,7 +88,7 @@ export function useCreateOrderMutation(storeId: () => number) {
       queryClient.setQueryData(orderingKeys.orderDetail(order.orderId), order)
       void queryClient.invalidateQueries({ queryKey: orderingKeys.cart(storeId()) })
       void queryClient.invalidateQueries({ queryKey: orderingKeys.checkoutPreview(storeId()) })
-      void queryClient.invalidateQueries({ queryKey: orderingKeys.orderListsRoot })
+      void queryClient.invalidateQueries({ queryKey: orderingKeys.customerOrdersRoot })
     },
     onError: async (error) => {
       if (isConflict(error)) {
@@ -134,13 +108,13 @@ export function usePayOrderMutation() {
       api.submitPayment(variables.orderId, { paymentMethod: variables.paymentMethod }),
     onSuccess: (order) => {
       queryClient.setQueryData(orderingKeys.orderDetail(order.orderId), order)
-      void queryClient.invalidateQueries({ queryKey: orderingKeys.orderListsRoot })
+      void queryClient.invalidateQueries({ queryKey: orderingKeys.customerOrdersRoot })
     },
     onError: async (error, variables) => {
       if (isConflict(error)) {
         await Promise.all([
           queryClient.refetchQueries({ queryKey: orderingKeys.orderDetail(variables.orderId) }),
-          queryClient.refetchQueries({ queryKey: orderingKeys.orderListsRoot }),
+          queryClient.refetchQueries({ queryKey: orderingKeys.customerOrdersRoot }),
         ])
       }
     },
@@ -153,13 +127,13 @@ export function useCancelOrderMutation() {
     mutationFn: (orderId: number) => api.cancelPendingOrder(orderId),
     onSuccess: (order) => {
       queryClient.setQueryData(orderingKeys.orderDetail(order.orderId), order)
-      void queryClient.invalidateQueries({ queryKey: orderingKeys.orderListsRoot })
+      void queryClient.invalidateQueries({ queryKey: orderingKeys.customerOrdersRoot })
     },
     onError: async (error, orderId) => {
       if (isConflict(error)) {
         await Promise.all([
           queryClient.refetchQueries({ queryKey: orderingKeys.orderDetail(orderId) }),
-          queryClient.refetchQueries({ queryKey: orderingKeys.orderListsRoot }),
+          queryClient.refetchQueries({ queryKey: orderingKeys.customerOrdersRoot }),
         ])
       }
     },

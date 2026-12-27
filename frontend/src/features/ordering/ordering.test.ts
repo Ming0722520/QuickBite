@@ -34,14 +34,6 @@ function mountWithQuery(component: Component, props: Record<string, unknown>) {
   })
 }
 
-const customer = {
-  userId: 1,
-  email: 'customer@quickbite.test',
-  fullName: 'Alex Morgan',
-  phone: '13800001001',
-  role: 'CUSTOMER',
-}
-
 const storeSearchData = {
   cities: ['Shanghai', 'Beijing'],
   stores: [
@@ -193,9 +185,6 @@ describe('CheckoutView', () => {
   it('locks the order with the default address and navigates to the cashier', async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input)
-      if (url === '/api/auth/me') {
-        return jsonResponse({ code: 0, message: 'ok', data: customer })
-      }
       if (url === '/api/orders/checkout-preview?storeId=1') {
         return jsonResponse({ code: 0, message: 'ok', data: checkoutPreview })
       }
@@ -241,9 +230,6 @@ describe('CheckoutView', () => {
     }
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input)
-      if (url === '/api/auth/me') {
-        return jsonResponse({ code: 0, message: 'ok', data: customer })
-      }
       if (url === '/api/orders/checkout-preview?storeId=1') {
         previewCalls += 1
         return jsonResponse({
@@ -278,9 +264,6 @@ describe('CashierView', () => {
     let paid = false
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input)
-      if (url === '/api/auth/me') {
-        return jsonResponse({ code: 0, message: 'ok', data: customer })
-      }
       if (url === '/api/orders/1016' && (init?.method ?? 'GET') === 'GET') {
         return jsonResponse({ code: 0, message: 'ok', data: paid ? paidOrder : pendingOrder })
       }

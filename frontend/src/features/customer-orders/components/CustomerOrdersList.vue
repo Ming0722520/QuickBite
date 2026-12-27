@@ -10,8 +10,13 @@ import { computed } from 'vue'
 import { customerOrderLabels } from '../labels'
 import { useCustomerOrdersQuery } from '../queries'
 
+const props = withDefaults(defineProps<{ cancellingOrderId?: number | null }>(), {
+  cancellingOrderId: null,
+})
 const emit = defineEmits<{
   'open-order': [orderId: number]
+  'pay-order': [orderId: number]
+  'cancel-order': [orderId: number]
   'sign-in': []
 }>()
 
@@ -142,6 +147,25 @@ function refreshOrders(): void {
         </dl>
 
         <footer class="qb-customer-order__footer">
+          <Button
+            v-if="order.status === 'PENDING_PAYMENT'"
+            type="button"
+            class="qb-button qb-button--primary"
+            data-variant="solid"
+            @click="emit('pay-order', order.orderId)"
+          >
+            {{ labels.payOrder }}
+          </Button>
+          <Button
+            v-if="order.status === 'PENDING_PAYMENT'"
+            type="button"
+            class="qb-button"
+            data-variant="outline"
+            :disabled="props.cancellingOrderId === order.orderId"
+            @click="emit('cancel-order', order.orderId)"
+          >
+            {{ props.cancellingOrderId === order.orderId ? labels.cancelling : labels.cancelOrder }}
+          </Button>
           <Button
             type="button"
             class="qb-button qb-button--primary"
@@ -276,7 +300,9 @@ function refreshOrders(): void {
 
 .qb-customer-order__footer {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
+  gap: 0.5rem;
   margin-top: auto;
 }
 

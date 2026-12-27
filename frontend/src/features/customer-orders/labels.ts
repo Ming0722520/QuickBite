@@ -24,6 +24,10 @@ export interface CustomerOrderLabels {
   loadFailedTitle: string
   loadFailedDescription: string
   retry: string
+  payOrder: string
+  cancelOrder: string
+  cancelling: string
+  cancelFailed: string
 }
 
 export const customerOrderLabels: Record<Locale, CustomerOrderLabels> = {
@@ -51,6 +55,10 @@ export const customerOrderLabels: Record<Locale, CustomerOrderLabels> = {
     loadFailedTitle: 'Orders could not be loaded',
     loadFailedDescription: 'Check the service connection, then try again.',
     retry: 'Try again',
+    payOrder: 'Pay now',
+    cancelOrder: 'Cancel order',
+    cancelling: 'Cancelling',
+    cancelFailed: 'Could not cancel the order. Refresh the list and try again.',
   },
   zh: {
     eyebrow: '顾客订单',
@@ -76,5 +84,9 @@ export const customerOrderLabels: Record<Locale, CustomerOrderLabels> = {
     loadFailedTitle: '订单加载失败',
     loadFailedDescription: '请检查服务连接后重试。',
     retry: '重试',
+    payOrder: '去支付',
+    cancelOrder: '取消订单',
+    cancelling: '取消中',
+    cancelFailed: '取消订单失败，请刷新列表后重试。',
   },
 }

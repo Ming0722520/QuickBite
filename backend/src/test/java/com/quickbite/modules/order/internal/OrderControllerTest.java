@@ -6,14 +6,14 @@
  *
  * 期望结果：
  * - POST /api/orders 返回 201 与统一成功信封，data.status=PENDING_PAYMENT。
- * - GET /api/orders、GET /api/orders/checkout-preview、GET /api/orders/501 均返回 200。
+ * - GET /api/orders 复用成员三顾客订单摘要服务；GET /api/orders/checkout-preview、GET /api/orders/501 返回 200。
  * - POST /api/orders/501/pay 与 /cancel 分别返回 PAID 与 CANCELLED 快照。
  * - 403、409 与畸形请求分别映射为对应 HTTP 状态和错误信封。
  * - 未登录访问订单一律返回 401 错误信封且不触碰订单服务。
  *
  * 测试过程：
  * 1. 通过 @WebMvcTest 只加载 OrderController 与 Spring MVC 基础设施。
- * 2. 模拟 AuthService、OrderService 与 OrderStateService。
+ * 2. 模拟 AuthService、CustomerOrderService、OrderService 与 OrderStateService。
  * 3. 使用 MockMvc 发请求并断言状态码、信封字段及服务调用参数。
  */
 package com.quickbite.modules.order.internal;
@@ -61,6 +61,9 @@ class OrderControllerTest {
     private AuthService authService;
 
     @MockitoBean
+    private CustomerOrderService customerOrderService;
+
+    @MockitoBean
     private OrderService orderService;
 
     @MockitoBean
@@ -82,7 +85,33 @@ class OrderControllerTest {
                 .andExpect(jsonPath("$.code").value(40100))
                 .andExpect(jsonPath("$.message").value("Login is required."));
 
-        verifyNoInteractions(orderService, orderStateService);
+        verifyNoInteractions(customerOrderService, orderService, orderStateService);
+    }
+
+    /** 已登录顾客必须获得成员三订单摘要服务返回的订单列表。 */
+    @Test
+    void listsOrdersForCurrentCustomer() throws Exception {
+        CustomerOrderSummaryView summary = new CustomerOrderSummaryView(
+                1010L,
+                1L,
+                "QuickBite Central Kitchen",
+                OrderStatus.READY,
+                new BigDecimal("50.00"),
+                2L,
+                "88 West Nanjing Road, Apt 602, Shanghai",
+                Instant.parse("2026-12-27T04:59:00Z"),
+                Instant.parse("2026-12-27T04:55:00Z"),
+                Instant.parse("2026-12-27T05:00:00Z"));
+        when(customerOrderService.listOrders(CUSTOMER_ID)).thenReturn(List.of(summary));
+
+        mockMvc.perform(get("/api/orders"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(0))
+                .andExpect(jsonPath("$.data[0].orderId").value(1010))
+                .andExpect(jsonPath("$.data[0].status").value("READY"))
+                .andExpect(jsonPath("$.data[0].itemCount").value(2));
+
+        verify(customerOrderService).listOrders(CUSTOMER_ID);
     }
 
     /** 锁单接口必须返回 201 与待支付订单快照。 */
@@ -105,26 +134,21 @@ class OrderControllerTest {
         verify(orderService).createOrder(CUSTOMER_ID, new CreateOrderRequest(1L, 5L, "No peanuts"));
     }
 
-    /** 订单历史与单张订单查询必须返回统一成功信封。 */
+    /** 单张订单详情查询必须返回统一成功信封。 */
     @Test
-    void listsAndGetsOrders() throws Exception {
+    void getsOrderDetail() throws Exception {
         OrderDetail paid = order(OrderStatus.PAID, "CARD");
-        when(orderService.listOrders(CUSTOMER_ID, "PAID")).thenReturn(List.of(paid));
         when(orderService.getOrder(CUSTOMER_ID, ORDER_ID)).thenReturn(paid);
-
-        mockMvc.perform(get("/api/orders").param("status", "PAID"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.code").value(0))
-                .andExpect(jsonPath("$.data[0].orderId").value(501))
-                .andExpect(jsonPath("$.data[0].status").value("PAID"))
-                .andExpect(jsonPath("$.data[0].storeName").value("Jade Garden"));
 
         mockMvc.perform(get("/api/orders/501"))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(0))
+                .andExpect(jsonPath("$.data.orderId").value(501))
+                .andExpect(jsonPath("$.data.status").value("PAID"))
+                .andExpect(jsonPath("$.data.storeName").value("Jade Garden"))
                 .andExpect(jsonPath("$.data.paymentMethod").value("CARD"))
                 .andExpect(jsonPath("$.data.contactName").value("Taylor Xu"));
 
-        verify(orderService).listOrders(CUSTOMER_ID, "PAID");
         verify(orderService).getOrder(CUSTOMER_ID, ORDER_ID);
     }
 

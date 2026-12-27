@@ -15,7 +15,7 @@
  *
  * 测试过程：
  * 1. 启动 Spring Boot 完整上下文并由 Flyway 在 MySQL 8.4 执行 V1-V4。
- * 2. 通过 CartService、OrderService、OrderStateService、StorefrontService 执行业务流程。
+ * 2. 通过 CartService、OrderService、CustomerOrderService、OrderStateService、StorefrontService 执行业务流程。
  * 3. 断言快照字段、金额、状态码、事件结果与购物车清空范围。
  */
 package com.quickbite.persistence;
@@ -38,6 +38,8 @@ import com.quickbite.modules.order.OrderStatus;
 import com.quickbite.modules.order.internal.AddressOptionView;
 import com.quickbite.modules.order.internal.CheckoutPreviewView;
 import com.quickbite.modules.order.internal.CreateOrderRequest;
+import com.quickbite.modules.order.internal.CustomerOrderService;
+import com.quickbite.modules.order.internal.CustomerOrderSummaryView;
 import com.quickbite.modules.order.internal.MenuCategoryView;
 import com.quickbite.modules.order.internal.OrderException;
 import com.quickbite.modules.order.internal.OrderService;
@@ -73,6 +75,9 @@ class OrderingFlowIntegrationTest {
 
     @Autowired
     private OrderService orderService;
+
+    @Autowired
+    private CustomerOrderService customerOrderService;
 
     @Autowired
     private OrderStateService orderStateService;
@@ -198,12 +203,14 @@ class OrderingFlowIntegrationTest {
                 assertThrows(OrderException.class, () -> orderStateService.cancelOrder(CUSTOMER_ID, locked.orderId()));
         assertEquals(HttpStatus.CONFLICT, cancelPaid.status());
 
-        List<OrderDetail> history = orderService.listOrders(CUSTOMER_ID, null);
-        assertTrue(history.stream()
+        CustomerOrderSummaryView historyItem = customerOrderService.listOrders(CUSTOMER_ID).stream()
+                .filter(order -> order.orderId() == locked.orderId())
+                .findFirst()
+                .orElseThrow();
+        assertEquals(OrderStatus.PAID, historyItem.status());
+        assertEquals(2L, historyItem.itemCount());
+        assertTrue(customerOrderService.listOrders(CUSTOMER_ID).stream()
                 .anyMatch(order -> order.orderId() == locked.orderId() && order.status() == OrderStatus.PAID));
-        List<OrderDetail> paidOnly = orderService.listOrders(CUSTOMER_ID, "paid");
-        assertTrue(paidOnly.stream().allMatch(order -> order.status() == OrderStatus.PAID));
-        assertTrue(paidOnly.stream().anyMatch(order -> order.orderId() == locked.orderId()));
     }
 
     /** 取消未付订单后状态为 CANCELLED 且不可再付款；访问他人订单返回 403。 */

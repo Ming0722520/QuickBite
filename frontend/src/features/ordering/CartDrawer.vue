@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import type { Cart } from '@/shared/api/generated/models'
+import { formatMoney } from '@/shared/format'
 import { locale } from '@/shared/i18n'
 import { QbBadge, QbState } from '@/shared/ui'
 import { Button } from '@ui-sdk/vue/button'
 import { computed, onBeforeUnmount, onMounted } from 'vue'
-import { formatMoney, interpolate } from './format'
 import { useOrderingLabels } from './labels'
+import { interpolate } from './text'
 
 const props = withDefaults(
   defineProps<{

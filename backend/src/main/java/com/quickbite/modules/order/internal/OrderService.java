@@ -3,20 +3,19 @@ package com.quickbite.modules.order.internal;
 import com.quickbite.modules.cart.CartLine;
 import com.quickbite.modules.cart.CartSettlementPort;
 import com.quickbite.modules.order.OrderDetail;
-import com.quickbite.modules.order.OrderStatus;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 顾客订单锁单事务、订单历史查询与结算确认页只读预览服务。
+ * 顾客订单锁单事务与结算确认页只读预览服务。
  *
  * <p>锁单在一个本地事务内完成：校验门店与地址、加锁读取本店购物车行、写入待支付订单
  * 主记录与菜品名称/单价/收货信息快照，并清空该门店购物车行；任何一步失败整体回滚。
+ * 订单历史摘要列表由成员三的 {@link CustomerOrderService} 负责。
  */
 @Service
 public class OrderService {
@@ -103,19 +102,6 @@ public class OrderService {
         return orderRepository
                 .findDetail(orderId)
                 .orElseThrow(() -> new IllegalStateException("Committed order snapshot was not found: " + orderId));
-    }
-
-    /**
-     * 查询当前顾客的订单历史，可按状态筛选。
-     *
-     * @param customerId 当前顾客用户 ID
-     * @param statusText 可选状态筛选文本
-     * @return 按锁单时间倒序排列的订单快照
-     */
-    @Transactional(readOnly = true)
-    public List<OrderDetail> listOrders(long customerId, String statusText) {
-        requirePositiveId(customerId, "customerId");
-        return orderRepository.listByUser(customerId, parseStatusFilter(statusText));
     }
 
     /**
@@ -215,17 +201,6 @@ public class OrderService {
             throw OrderException.badRequest("remark must be at most 255 characters.");
         }
         return trimmed;
-    }
-
-    private static OrderStatus parseStatusFilter(String statusText) {
-        if (statusText == null || statusText.isBlank()) {
-            return null;
-        }
-        try {
-            return OrderStatus.valueOf(statusText.trim().toUpperCase(Locale.ROOT));
-        } catch (IllegalArgumentException exception) {
-            throw OrderException.badRequest("Invalid order status filter.");
-        }
     }
 
     private static void requirePositiveId(long value, String parameterName) {

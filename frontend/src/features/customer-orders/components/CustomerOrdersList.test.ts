@@ -8,7 +8,8 @@
  * - 页面自动请求 /api/orders，渲染订单摘要，并支持点击进入该订单追踪。
  * - 空列表显示“No orders yet”。
  * - 401 显示登录提示，点击后发出 sign-in 事件。
- * - 共运行 3 个测试，期望 3 个通过。
+ * - 未支付订单展示去支付与取消订单操作，并发出对应事件。
+ * - 共运行 4 个测试，期望 4 个通过。
  *
  * 测试过程：
  * 1. 使用 mock fetch 模拟当前顾客订单、空结果和未登录响应。
@@ -128,5 +129,31 @@ describe('CustomerOrdersList', () => {
     await flushPromises()
 
     expect(wrapper.emitted('sign-in')).toEqual([[]])
+  })
+
+  it('offers pay and cancel actions for pending orders', async () => {
+    const pendingOrder: CustomerOrderSummary = {
+      ...order,
+      orderId: 1016,
+      status: 'PENDING_PAYMENT',
+      paidAt: null,
+    }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => jsonResponse({ code: 0, message: 'ok', data: [pendingOrder] })),
+    )
+    const wrapper = mountOrdersList()
+
+    await vi.waitFor(() => expect(wrapper.text()).toContain('#1016'))
+    const payButton = wrapper.findAll('button').find((button) => button.text().trim() === 'Pay now')
+    const cancelButton = wrapper
+      .findAll('button')
+      .find((button) => button.text().trim() === 'Cancel order')
+    if (!payButton || !cancelButton) throw new Error('Pending order actions were not found')
+    await payButton.trigger('click')
+    await cancelButton.trigger('click')
+
+    expect(wrapper.emitted('pay-order')).toEqual([[1016]])
+    expect(wrapper.emitted('cancel-order')).toEqual([[1016]])
   })
 })

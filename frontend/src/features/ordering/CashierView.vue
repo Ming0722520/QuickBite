@@ -1,30 +1,24 @@
 <script setup lang="ts">
 import type { PayOrderRequestPaymentMethod } from '@/shared/api/generated/models'
+import { orderStatusLabel, orderStatusTone } from '@/shared/domain/orderStatus'
+import { formatDateTime, formatMoney } from '@/shared/format'
 import { locale } from '@/shared/i18n'
-import { QbState } from '@/shared/ui'
+import { QbBadge, QbState } from '@/shared/ui'
 import { Button } from '@ui-sdk/vue/button'
 import { computed, ref, watch } from 'vue'
 import { useCancelOrderMutation, usePayOrderMutation } from './commands'
-import CustomerOnlyGate from './CustomerOnlyGate.vue'
 import { errorText, isNotFound } from './errors'
-import { formatDateTime, formatMoney, interpolate } from './format'
 import { useOrderingLabels } from './labels'
 import type { OrderingRoute } from './navigation'
-import OrderStatusBadge from './OrderStatusBadge.vue'
-import { useOrderQuery, useSessionQuery } from './queries'
-import { orderStatusText, paymentMethodText } from './status'
+import { useOrderQuery } from './queries'
+import { paymentMethodText } from './status'
+import { interpolate } from './text'
 
 const props = defineProps<{ orderId: number }>()
 const emit = defineEmits<{ navigate: [route: OrderingRoute] }>()
 const labels = useOrderingLabels()
 
-const session = useSessionQuery()
-const isCustomer = computed(() => session.data.value?.role === 'CUSTOMER')
-
-const orderQuery = useOrderQuery(
-  () => props.orderId,
-  () => isCustomer.value,
-)
+const orderQuery = useOrderQuery(() => props.orderId)
 const order = computed(() => orderQuery.data.value ?? null)
 const isPending = computed(() => orderQuery.isPending.value)
 const isError = computed(() => orderQuery.isError.value)
@@ -113,211 +107,209 @@ watch(
       </Button>
     </header>
 
-    <CustomerOnlyGate>
-      <p v-if="isPending" class="text-sm text-[#52675c]" role="status">{{ labels.loading }}</p>
+    <p v-if="isPending" class="text-sm text-[#52675c]" role="status">{{ labels.loading }}</p>
 
-      <QbState
-        v-else-if="isError"
-        kind="error"
-        :title="orderNotFound ? labels.orderNotFoundTitle : labels.errorTitle"
-        :description="orderNotFound ? labels.orderNotFoundDescription : errorText(error, labels)"
-        :action-label="orderNotFound ? labels.viewOrders : labels.retry"
-        @action="orderNotFound ? emit('navigate', { name: 'orders' }) : retry()"
-      />
+    <QbState
+      v-else-if="isError"
+      kind="error"
+      :title="orderNotFound ? labels.orderNotFoundTitle : labels.errorTitle"
+      :description="orderNotFound ? labels.orderNotFoundDescription : errorText(error, labels)"
+      :action-label="orderNotFound ? labels.viewOrders : labels.retry"
+      @action="orderNotFound ? emit('navigate', { name: 'orders' }) : retry()"
+    />
 
-      <template v-else-if="order">
-        <div class="flex flex-wrap items-center gap-3">
-          <h2 class="text-xl font-semibold">
-            {{ interpolate(labels.cashierOrderNumber, { id: order.orderId }) }}
-          </h2>
-          <OrderStatusBadge :status="order.status" />
-          <span class="text-sm text-[#52675c]">
-            {{ labels.cashierOrderTime }}: {{ formatDateTime(order.createdAt, locale) }}
-          </span>
+    <template v-else-if="order">
+      <div class="flex flex-wrap items-center gap-3">
+        <h2 class="text-xl font-semibold">
+          {{ interpolate(labels.cashierOrderNumber, { id: order.orderId }) }}
+        </h2>
+        <QbBadge :tone="orderStatusTone(order.status)">
+          {{ orderStatusLabel(order.status, locale) }}
+        </QbBadge>
+        <span class="text-sm text-[#52675c]">
+          {{ labels.cashierOrderTime }}: {{ formatDateTime(order.createdAt, locale) }}
+        </span>
+      </div>
+
+      <div class="grid gap-5 lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start">
+        <div class="flex flex-col gap-5">
+          <section class="qb-card flex flex-col gap-3">
+            <h2 class="text-lg font-semibold">{{ order.storeName }}</h2>
+            <div class="qb-table-wrap">
+              <table class="qb-table">
+                <thead>
+                  <tr>
+                    <th>{{ labels.columnItem }}</th>
+                    <th>{{ labels.columnQuantity }}</th>
+                    <th>{{ labels.columnUnitPrice }}</th>
+                    <th>{{ labels.columnTotal }}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr
+                    v-for="(line, index) in order.items"
+                    :key="`${line.itemId ?? 'line'}-${index}`"
+                  >
+                    <td>{{ line.itemName }}</td>
+                    <td>{{ line.quantity }}</td>
+                    <td>{{ formatMoney(line.unitPrice, locale) }}</td>
+                    <td>{{ formatMoney(line.lineTotal, locale) }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div
+              class="flex items-center justify-between gap-3 border-t border-[var(--ui-border)] pt-3 font-semibold"
+            >
+              <span>{{ labels.cashierTotal }}</span>
+              <span>{{ formatMoney(order.totalAmount, locale) }}</span>
+            </div>
+          </section>
+
+          <section class="qb-card flex flex-col gap-2 text-sm">
+            <div class="flex flex-wrap gap-2">
+              <span class="font-medium">{{ labels.cashierContact }}:</span>
+              <span>{{ order.contactName }} · {{ order.contactPhone }}</span>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <span class="font-medium">{{ labels.cashierDeliverTo }}:</span>
+              <span>{{ order.deliveryAddress }}</span>
+            </div>
+            <div v-if="order.remark" class="flex flex-wrap gap-2">
+              <span class="font-medium">{{ labels.cashierRemark }}:</span>
+              <span>{{ order.remark }}</span>
+            </div>
+            <div v-if="order.paidAt" class="flex flex-wrap gap-2">
+              <span class="font-medium">{{ labels.cashierPaidAt }}:</span>
+              <span>{{ formatDateTime(order.paidAt, locale) }}</span>
+            </div>
+            <div v-if="order.paymentMethod" class="flex flex-wrap gap-2">
+              <span class="font-medium">{{ labels.cashierPaidWith }}:</span>
+              <span>{{ paymentMethodText(order.paymentMethod, labels) }}</span>
+            </div>
+          </section>
         </div>
 
-        <div class="grid gap-5 lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start">
-          <div class="flex flex-col gap-5">
-            <section class="qb-card flex flex-col gap-3">
-              <h2 class="text-lg font-semibold">{{ order.storeName }}</h2>
-              <div class="qb-table-wrap">
-                <table class="qb-table">
-                  <thead>
-                    <tr>
-                      <th>{{ labels.columnItem }}</th>
-                      <th>{{ labels.columnQuantity }}</th>
-                      <th>{{ labels.columnUnitPrice }}</th>
-                      <th>{{ labels.columnTotal }}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr
-                      v-for="(line, index) in order.items"
-                      :key="`${line.itemId ?? 'line'}-${index}`"
-                    >
-                      <td>{{ line.itemName }}</td>
-                      <td>{{ line.quantity }}</td>
-                      <td>{{ formatMoney(line.unitPrice, locale) }}</td>
-                      <td>{{ formatMoney(line.lineTotal, locale) }}</td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-              <div
-                class="flex items-center justify-between gap-3 border-t border-[var(--ui-border)] pt-3 font-semibold"
+        <aside class="qb-card flex flex-col gap-4 lg:sticky lg:top-4">
+          <template v-if="isPendingPayment">
+            <h2 class="text-lg font-semibold">{{ labels.cashierPaymentMethod }}</h2>
+
+            <div class="flex flex-col gap-2">
+              <label
+                v-for="method in paymentMethods"
+                :key="method.value"
+                class="flex cursor-pointer items-start gap-3 rounded-[var(--ui-radius)] border p-3 text-sm"
+                :class="
+                  paymentMethod === method.value
+                    ? 'border-[var(--ui-primary)] bg-[#eef6f2]'
+                    : 'border-[var(--ui-border)]'
+                "
               >
-                <span>{{ labels.cashierTotal }}</span>
-                <span>{{ formatMoney(order.totalAmount, locale) }}</span>
-              </div>
-            </section>
+                <input
+                  v-model="paymentMethod"
+                  class="mt-1"
+                  type="radio"
+                  name="payment-method"
+                  :value="method.value"
+                />
+                <span class="flex flex-col gap-0.5">
+                  <span class="font-medium">{{ method.title }}</span>
+                  <span class="text-xs text-[#52675c]">{{ method.hint }}</span>
+                </span>
+              </label>
+            </div>
 
-            <section class="qb-card flex flex-col gap-2 text-sm">
-              <div class="flex flex-wrap gap-2">
-                <span class="font-medium">{{ labels.cashierContact }}:</span>
-                <span>{{ order.contactName }} · {{ order.contactPhone }}</span>
-              </div>
-              <div class="flex flex-wrap gap-2">
-                <span class="font-medium">{{ labels.cashierDeliverTo }}:</span>
-                <span>{{ order.deliveryAddress }}</span>
-              </div>
-              <div v-if="order.remark" class="flex flex-wrap gap-2">
-                <span class="font-medium">{{ labels.cashierRemark }}:</span>
-                <span>{{ order.remark }}</span>
-              </div>
-              <div v-if="order.paidAt" class="flex flex-wrap gap-2">
-                <span class="font-medium">{{ labels.cashierPaidAt }}:</span>
-                <span>{{ formatDateTime(order.paidAt, locale) }}</span>
-              </div>
-              <div v-if="order.paymentMethod" class="flex flex-wrap gap-2">
-                <span class="font-medium">{{ labels.cashierPaidWith }}:</span>
-                <span>{{ paymentMethodText(order.paymentMethod, labels) }}</span>
-              </div>
-            </section>
-          </div>
+            <p v-if="errorMessage" class="text-sm text-[#8a3025]" role="alert">
+              {{ errorMessage }}
+            </p>
 
-          <aside class="qb-card flex flex-col gap-4 lg:sticky lg:top-4">
-            <template v-if="isPendingPayment">
-              <h2 class="text-lg font-semibold">{{ labels.cashierPaymentMethod }}</h2>
+            <Button type="button" data-variant="solid" :disabled="payPending" @click="handlePay">
+              {{
+                payPending
+                  ? labels.cashierPayPending
+                  : interpolate(labels.cashierPay, {
+                      amount: formatMoney(order.totalAmount, locale),
+                    })
+              }}
+            </Button>
 
-              <div class="flex flex-col gap-2">
-                <label
-                  v-for="method in paymentMethods"
-                  :key="method.value"
-                  class="flex cursor-pointer items-start gap-3 rounded-[var(--ui-radius)] border p-3 text-sm"
-                  :class="
-                    paymentMethod === method.value
-                      ? 'border-[var(--ui-primary)] bg-[#eef6f2]'
-                      : 'border-[var(--ui-border)]'
-                  "
-                >
-                  <input
-                    v-model="paymentMethod"
-                    class="mt-1"
-                    type="radio"
-                    name="payment-method"
-                    :value="method.value"
-                  />
-                  <span class="flex flex-col gap-0.5">
-                    <span class="font-medium">{{ method.title }}</span>
-                    <span class="text-xs text-[#52675c]">{{ method.hint }}</span>
-                  </span>
-                </label>
-              </div>
-
-              <p v-if="errorMessage" class="text-sm text-[#8a3025]" role="alert">
-                {{ errorMessage }}
-              </p>
-
-              <Button type="button" data-variant="solid" :disabled="payPending" @click="handlePay">
+            <div class="flex flex-col gap-2 border-t border-[var(--ui-border)] pt-4">
+              <p class="text-xs leading-relaxed text-[#52675c]">{{ labels.cashierCancelHint }}</p>
+              <Button
+                type="button"
+                data-variant="destructive"
+                :disabled="cancelPending"
+                @click="handleCancel"
+              >
                 {{
-                  payPending
-                    ? labels.cashierPayPending
-                    : interpolate(labels.cashierPay, {
-                        amount: formatMoney(order.totalAmount, locale),
-                      })
+                  cancelPending
+                    ? labels.cashierCancelPending
+                    : cancelArmed
+                      ? labels.cashierCancelConfirm
+                      : labels.cashierCancel
                 }}
               </Button>
+            </div>
+          </template>
 
-              <div class="flex flex-col gap-2 border-t border-[var(--ui-border)] pt-4">
-                <p class="text-xs leading-relaxed text-[#52675c]">{{ labels.cashierCancelHint }}</p>
-                <Button
-                  type="button"
-                  data-variant="destructive"
-                  :disabled="cancelPending"
-                  @click="handleCancel"
-                >
-                  {{
-                    cancelPending
-                      ? labels.cashierCancelPending
-                      : cancelArmed
-                        ? labels.cashierCancelConfirm
-                        : labels.cashierCancel
-                  }}
-                </Button>
-              </div>
-            </template>
+          <template v-else-if="isPaid">
+            <div
+              class="rounded-[var(--ui-radius)] border border-[#b9dcc8] bg-[#dff0e7] p-4"
+              role="status"
+            >
+              <h2 class="text-lg font-semibold text-[#17563f]">
+                {{
+                  order.status === 'PAID' ? labels.cashierPaidTitle : labels.cashierInProgressTitle
+                }}
+              </h2>
+              <p class="mt-1 text-sm text-[#17563f]">
+                {{
+                  order.status === 'PAID'
+                    ? interpolate(labels.cashierPaidDescription, { id: order.orderId })
+                    : interpolate(labels.cashierInProgressDescription, {
+                        status: orderStatusLabel(order.status, locale),
+                      })
+                }}
+              </p>
+            </div>
+            <Button
+              type="button"
+              data-variant="solid"
+              @click="emit('navigate', { name: 'orders' })"
+            >
+              {{ labels.viewOrders }}
+            </Button>
+            <Button
+              type="button"
+              data-variant="outline"
+              @click="emit('navigate', { name: 'stores' })"
+            >
+              {{ labels.backToHome }}
+            </Button>
+          </template>
 
-            <template v-else-if="isPaid">
-              <div
-                class="rounded-[var(--ui-radius)] border border-[#b9dcc8] bg-[#dff0e7] p-4"
-                role="status"
-              >
-                <h2 class="text-lg font-semibold text-[#17563f]">
-                  {{
-                    order.status === 'PAID'
-                      ? labels.cashierPaidTitle
-                      : labels.cashierInProgressTitle
-                  }}
-                </h2>
-                <p class="mt-1 text-sm text-[#17563f]">
-                  {{
-                    order.status === 'PAID'
-                      ? interpolate(labels.cashierPaidDescription, { id: order.orderId })
-                      : interpolate(labels.cashierInProgressDescription, {
-                          status: orderStatusText(order.status, labels),
-                        })
-                  }}
-                </p>
-              </div>
-              <Button
-                type="button"
-                data-variant="solid"
-                @click="emit('navigate', { name: 'orders' })"
-              >
-                {{ labels.viewOrders }}
-              </Button>
-              <Button
-                type="button"
-                data-variant="outline"
-                @click="emit('navigate', { name: 'home' })"
-              >
-                {{ labels.backToHome }}
-              </Button>
-            </template>
-
-            <template v-else-if="isCancelled">
-              <div class="flex flex-col gap-2" role="status">
-                <h2 class="text-lg font-semibold">{{ labels.cashierCancelledTitle }}</h2>
-                <p class="text-sm text-[#52675c]">{{ labels.cashierCancelledDescription }}</p>
-              </div>
-              <Button
-                type="button"
-                data-variant="solid"
-                @click="emit('navigate', { name: 'home' })"
-              >
-                {{ labels.backToHome }}
-              </Button>
-              <Button
-                type="button"
-                data-variant="outline"
-                @click="emit('navigate', { name: 'orders' })"
-              >
-                {{ labels.viewOrders }}
-              </Button>
-            </template>
-          </aside>
-        </div>
-      </template>
-    </CustomerOnlyGate>
+          <template v-else-if="isCancelled">
+            <div class="flex flex-col gap-2" role="status">
+              <h2 class="text-lg font-semibold">{{ labels.cashierCancelledTitle }}</h2>
+              <p class="text-sm text-[#52675c]">{{ labels.cashierCancelledDescription }}</p>
+            </div>
+            <Button
+              type="button"
+              data-variant="solid"
+              @click="emit('navigate', { name: 'stores' })"
+            >
+              {{ labels.backToHome }}
+            </Button>
+            <Button
+              type="button"
+              data-variant="outline"
+              @click="emit('navigate', { name: 'orders' })"
+            >
+              {{ labels.viewOrders }}
+            </Button>
+          </template>
+        </aside>
+      </div>
+    </template>
   </section>
 </template>

@@ -5,58 +5,33 @@ import {
   createOrder as createOrderRequest,
   getCart,
   getCheckoutPreview,
-  getCurrentUser,
   getOrder,
   getStoreMenu,
-  listOrders,
-  login as loginRequest,
-  logout as logoutRequest,
   payOrder,
   removeCartItem,
   searchStores,
   updateCartItem,
 } from '@/shared/api/generated/endpoints'
 import type {
-  AuthUser,
   Cart,
   CartItemAddRequest,
   CartItemUpdateRequest,
   CheckoutPreview,
   CreateOrderRequest,
-  LoginRequest,
   OrderDetail,
-  OrderStatus,
   PayOrderRequest,
   SearchStoresParams,
   StoreMenu,
   StoreSearchResult,
 } from '@/shared/api/generated/models'
-import { isUnauthorized } from './errors'
 
 /**
  * Transport layer for the ordering feature. Every generated endpoint keeps the
  * full `{ code, message, data }` envelope; this module unwraps `res.data` so
- * queries, commands and components work with plain domain models.
+ * queries, commands and components work with plain domain models. Session and
+ * customer order history are owned by the shared `features/auth` and
+ * `features/customer-orders` modules.
  */
-
-export async function fetchSession(signal?: AbortSignal): Promise<AuthUser | null> {
-  try {
-    const response = await getCurrentUser(signal ? { signal } : undefined)
-    return response.data
-  } catch (error) {
-    if (isUnauthorized(error)) return null
-    throw error
-  }
-}
-
-export async function signIn(body: LoginRequest): Promise<AuthUser> {
-  const response = await loginRequest(body)
-  return response.data
-}
-
-export async function signOut(): Promise<void> {
-  await logoutRequest()
-}
 
 export async function fetchStores(
   city: string,
@@ -113,17 +88,6 @@ export async function fetchCheckoutPreview(
 
 export async function placeOrder(body: CreateOrderRequest): Promise<OrderDetail> {
   const response = await createOrderRequest(body)
-  return response.data
-}
-
-export async function fetchOrders(
-  status: OrderStatus | undefined,
-  signal?: AbortSignal,
-): Promise<OrderDetail[]> {
-  const response = await listOrders(
-    status ? { status } : undefined,
-    signal ? { signal } : undefined,
-  )
   return response.data
 }
 

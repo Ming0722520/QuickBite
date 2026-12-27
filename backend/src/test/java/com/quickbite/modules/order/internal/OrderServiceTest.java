@@ -8,7 +8,8 @@
  * - 锁单按固定顺序执行：加锁读取购物车 → 写 orders[PENDING_PAYMENT] → 写 order_item 快照 → 清空本店购物车。
  * - 空购物车、含下架菜品、门店打烊、清空行数不一致均返回 409 且不写订单。
  * - 地址不属于当前顾客返回 404；备注空白归一化为 null，超过 255 字符返回 400。
- * - 订单历史按状态筛选解析，非法状态返回 400；查询他人订单返回 403。
+ * - 订单历史摘要列表由成员三的 CustomerOrderService 负责；本测试覆盖锁单、单张订单鉴权与结算确认预览。
+ * - 查询他人订单返回 403，查询不存在订单返回 404。
  * - 结算确认页汇总金额、标记下架菜品并给出建议默认地址。
  *
  * 测试过程：
@@ -49,7 +50,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
 
 /**
- * 验证订单锁单事务编排、订单历史筛选与结算确认页预览。
+ * 验证订单锁单事务编排、单张订单所有权校验与结算确认页预览。
  */
 @ExtendWith(MockitoExtension.class)
 class OrderServiceTest {
@@ -264,40 +265,6 @@ class OrderServiceTest {
         assertEquals(HttpStatus.CONFLICT, exception.status());
         assertEquals("Cart changed during checkout. Please review your cart and try again.", exception.getMessage());
         verify(orderRepository, never()).findDetail(501L);
-    }
-
-    /** 订单历史必须把合法状态解析为枚举并交给仓储筛选。 */
-    @Test
-    void listOrdersParsesStatusFilter() {
-        when(orderRepository.listByUser(CUSTOMER_ID, OrderStatus.PAID))
-                .thenReturn(List.of(detail(502L, OrderStatus.PAID)));
-
-        List<OrderDetail> orders = orderService.listOrders(CUSTOMER_ID, " paid ");
-
-        assertEquals(1, orders.size());
-        assertEquals(OrderStatus.PAID, orders.getFirst().status());
-        verify(orderRepository).listByUser(CUSTOMER_ID, OrderStatus.PAID);
-    }
-
-    /** 缺省或空白状态筛选必须返回全部状态订单。 */
-    @Test
-    void listOrdersTreatsBlankStatusAsAll() {
-        when(orderRepository.listByUser(CUSTOMER_ID, null)).thenReturn(List.of());
-
-        assertTrue(orderService.listOrders(CUSTOMER_ID, "  ").isEmpty());
-
-        verify(orderRepository).listByUser(CUSTOMER_ID, null);
-    }
-
-    /** 非法状态筛选必须返回 400。 */
-    @Test
-    void listOrdersRejectsUnknownStatusFilter() {
-        OrderException exception =
-                assertThrows(OrderException.class, () -> orderService.listOrders(CUSTOMER_ID, "EATING"));
-
-        assertEquals(HttpStatus.BAD_REQUEST, exception.status());
-        assertEquals("Invalid order status filter.", exception.getMessage());
-        verifyNoInteractions(orderRepository);
     }
 
     /** 查询他人订单必须返回 403，查询不存在订单返回 404。 */

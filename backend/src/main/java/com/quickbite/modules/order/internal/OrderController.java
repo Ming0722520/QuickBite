@@ -25,7 +25,9 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 /**
  * 顾客订单接口：结算确认页预览、锁单、订单历史、订单详情、收银台付款与取消未付订单。
  *
- * <p>{@code GET /api/orders/{orderId}/tracking} 与 {@code POST /api/orders/{orderId}/reviews}
+ * <p>订单历史列表复用成员三已交付的 {@link CustomerOrderService}；{@code POST /api/orders}、
+ * 结算确认页、订单详情、付款与取消由成员二订单与收银台流程维护。
+ * {@code GET /api/orders/{orderId}/tracking} 与 {@code POST /api/orders/{orderId}/reviews}
  * 分别由履约追踪与评价控制器独立维护；本控制器只提供订单基础信息与顾客侧状态写入。
  */
 @RestController
@@ -33,16 +35,23 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 public class OrderController {
 
     private final AuthService authService;
+    private final CustomerOrderService customerOrderService;
     private final OrderService orderService;
     private final OrderStateService orderStateService;
 
     /**
      * @param authService 会话认证服务
-     * @param orderService 订单锁单与查询服务
+     * @param customerOrderService 顾客订单摘要查询服务（成员三实现）
+     * @param orderService 订单锁单与详情查询服务
      * @param orderStateService 订单付款与取消状态流转服务
      */
-    public OrderController(AuthService authService, OrderService orderService, OrderStateService orderStateService) {
+    public OrderController(
+            AuthService authService,
+            CustomerOrderService customerOrderService,
+            OrderService orderService,
+            OrderStateService orderStateService) {
         this.authService = authService;
+        this.customerOrderService = customerOrderService;
         this.orderService = orderService;
         this.orderStateService = orderStateService;
     }
@@ -63,17 +72,15 @@ public class OrderController {
     }
 
     /**
-     * 查询当前顾客的订单历史，可按状态筛选。
+     * 获取当前登录顾客的全部订单摘要（复用成员三订单历史实现）。
      *
-     * @param status 可选订单状态筛选
      * @param request 当前 HTTP 请求
-     * @return 订单快照列表
+     * @return 当前顾客订单摘要列表
      */
     @GetMapping
-    public ApiResponse<List<OrderDetail>> listOrders(
-            @RequestParam(required = false) String status, HttpServletRequest request) {
+    public ApiResponse<List<CustomerOrderSummaryView>> listOrders(HttpServletRequest request) {
         long customerId = requireCustomerId(request);
-        return ApiResponse.ok(orderService.listOrders(customerId, status));
+        return ApiResponse.ok(customerOrderService.listOrders(customerId));
     }
 
     /**

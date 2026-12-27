@@ -5,12 +5,16 @@ English (formal submission version) · [简体中文对照版](./member-2-archit
 
 > This section documents the vertical slice owned by Member 2 in the
 > `awu123-create/QuickBite` repository (baseline `eb6b9d3`): the customer
-> journey **home store/dish search → store menu & per-store isolated cart →
+> journey **store/dish search → store menu & per-store isolated cart →
 > checkout confirmation & order lock (`PENDING_PAYMENT`) → cashier payment
-> (`PAID`) → order history with resume-pay / cancel unpaid (`CANCELLED`)**.
-> It covers the backend `cart` and `order` modules, the five frontend routes,
-> the OpenAPI contract and generated client, and the two-step lock and payment
-> transaction design that maps onto Member 4's LDM/PDM.
+> (`PAID`) → resume-pay / cancel unpaid orders (`CANCELLED`) from history**.
+> Member 3's workspace home (`/`), shared auth shell (`/login`) and customer
+> order history (`/orders`) are reused rather than duplicated: Member 2 only
+> adds the ordering entry card and pay/cancel actions on those existing
+> surfaces. This report covers the backend `cart` and `order` modules, the
+> four ordering-owned frontend routes, the OpenAPI contract and generated
+> client, and the two-step lock and payment transaction design that maps onto
+> Member 4's LDM/PDM.
 
 ---
 
@@ -20,7 +24,7 @@ English (formal submission version) · [简体中文对照版](./member-2-archit
 
 | Dimension | Member 2 responsibility | Implementation evidence |
 |---|---|---|
-| Frontend routes (exclusive owner) | `/`, `/stores/:id`, `/checkout`, `/pay/:orderId`, `/orders` | `frontend/src/pages/ordering/{HomePage,StoreMenuPage,CheckoutPage,CashierPage,OrdersPage}.vue` |
+| Frontend routes (ordering flow) | `/stores`, `/stores/:id`, `/checkout`, `/pay/:orderId`; `/` entry card and `/orders` pay/cancel actions integrated into Member 3's pages | `frontend/src/pages/ordering/{StoreSearchPage,StoreMenuPage,CheckoutPage,CashierPage}.vue`; `pages/home/HomePage.vue` & `pages/orders/CustomerOrdersPage.vue` integration |
 | Backend modules | `CartController`, `OrderController`, shared `OrderStateService` | `modules.cart.internal.CartController`, `modules.order.internal.OrderController`, `modules.order.OrderStateService` |
 | Primary write tables (3) | `cart_item` (cart module); `orders` (create, `PAID`, `CANCELLED`) and `order_item` (order module) | `CartRepository` writes `cart_item` only; `OrderRepository` writes `orders` / `order_item` only |
 | Two-step order lock | Address / item / price snapshots written atomically and the store-scoped cart cleared in one local `@Transactional` method | `OrderService.createOrder(...)` + `CartSettlementPort` |
@@ -32,6 +36,7 @@ English (formal submission version) · [简体中文对照版](./member-2-archit
 - **Post-`PAID` fulfilment transitions** (`PAID → PREPARING → READY → DELIVERING → DELIVERED`) belong to Member 3. Member 2 never writes those states; `payOrder` stops at `PAID`.
 - **Master-data writes** to `app_user`, `customer_address`, `store`, `merchant_store`, `menu_category`, and `menu_item` belong to Member 1. Member 2 only reads `customer_address`, `store`, `menu_category`, and `menu_item` for snapshots and storefront display.
 - **No `payment` table, no post-payment cancellation, no refunds**: `orders` embeds `payment_method` and `paid_at`, and only `PENDING_PAYMENT` orders satisfy the cancellation predicate.
+- **Workspace home, shared auth shell and customer order history** (`/`, `/login`, `/orders`, `features/auth`, `features/customer-orders`) are owned by Member 3. Member 2 keeps those files intact and only extends the home page with an ordering entry and the history page with pay/cancel actions.
 - **No direct SSE dependency**: the order module publishes `OrderStatusChangedEvent` through Spring's `ApplicationEventPublisher`; `SseNotificationListener` (Member 3) performs the actual `SseHub` broadcast after transaction commit.
 
 ---
@@ -45,17 +50,17 @@ The backend follows the repository-wide rule that each domain module exposes onl
 | Package | Public (cross-module) contract | Internal implementation | Tables read (read-only) | Tables written |
 |---|---|---|---|---|
 | `com.quickbite.modules.cart` | `CartLine`, `CartSettlementPort` | `CartController`, `CartService`, `CartRepository`, `CartView`, `CartItemView`, `CartItemAddRequest`, `CartItemUpdateRequest`, `CartException` | `store`, `menu_item`, `menu_category` | **`cart_item`** |
-| `com.quickbite.modules.order` | `OrderStatus`, `OrderDetail`, `OrderLine`, `OrderStateService`, `OrderStatusChangedEvent`, `OrderFulfillmentTransitions`, `OrderStatusSignal` | `OrderController`, `OrderService`, `OrderRepository`, `StorefrontController`, `StorefrontService`, `StorefrontRepository`, request/response records, `OrderException`, `StorefrontException` | `store`, `menu_category`, `menu_item`, `customer_address` | **`orders`**, **`order_item`** |
+| `com.quickbite.modules.order` | `OrderStatus`, `OrderDetail`, `OrderLine`, `OrderStateService`, `OrderStatusChangedEvent`, `OrderFulfillmentTransitions`, `OrderStatusSignal` | `OrderController`, `OrderService`, `OrderRepository`, `StorefrontController`, `StorefrontService`, `StorefrontRepository`, request/response records, `OrderException`, `StorefrontException`; Member 3's `CustomerOrderRepository`, `CustomerOrderService`, `CustomerOrderSummaryView` are preserved | `store`, `menu_category`, `menu_item`, `customer_address` | **`orders`**, **`order_item`** |
 
 Two decisions define the module boundary:
 
 1. **Cart settlement port instead of cross-module SQL writes.** The order-locking transaction must read the customer's store cart under row locks and delete exactly those rows, yet `cart_item` writes are owned exclusively by `modules.cart`. `CartSettlementPort` (in the `cart` root package) exposes `loadStoreCart`, `loadStoreCartForUpdate`, and `removeStoreCartItems`. `CartRepository` implements the port using the same `JdbcClient` connection and therefore participates in the caller's active transaction; no new transaction is started inside the port. The dependency direction is strictly `order → cart` (acyclic); `cart` has no reference to `order`.
-2. **Storefront read-only facade inside `order.internal`.** In the baseline repository, Member 1's `store`, `menu`, and `address` modules are not yet present. To keep the five routes functional without creating empty placeholder modules or writing another member's tables, `StorefrontController` / `StorefrontService` / `StorefrontRepository` provide public `GET /api/stores` and `GET /api/stores/{storeId}/menu` endpoints using `SELECT`-only SQL against `store`, `menu_category`, and `menu_item`. This is an explicitly read-only adapter: it owns no writes and can later be relocated behind Member 1's modules without changing the HTTP contract or the database schema.
+2. **Storefront read-only facade inside `order.internal`.** In the baseline repository, Member 1's `store`, `menu`, and `address` modules are not yet present. To keep the ordering routes and the `/stores` entry functional without creating empty placeholder modules or writing another member's tables, `StorefrontController` / `StorefrontService` / `StorefrontRepository` provide public `GET /api/stores` and `GET /api/stores/{storeId}/menu` endpoints using `SELECT`-only SQL against `store`, `menu_category`, and `menu_item`. This is an explicitly read-only adapter: it owns no writes and can later be relocated behind Member 1's modules without changing the HTTP contract or the database schema.
 
 ```mermaid
 flowchart LR
   subgraph WEB["Vue 3 SPA — frontend/src"]
-    PAGES["pages/ordering/*.vue<br/>5 route owners"]
+    PAGES["pages/ordering/*.vue<br/>4 ordering pages"]
     FEAT["features/ordering<br/>api · queries · commands · views · labels"]
     GEN["shared/api/generated<br/>Orval typed client"]
     PAGES --> FEAT --> GEN
@@ -110,31 +115,32 @@ Every JSON endpoint returns the standard envelope `{ "code": 0, "message": "ok",
 | 7 | `DELETE /api/cart?storeId=` | Customer | `@Transactional` store-scoped clear | `200` empty `CartView` | `404` store |
 | 8 | `GET /api/orders/checkout-preview?storeId=` | Customer | `@Transactional(readOnly = true)` | `200` items, totals, address options, default address | `404` store |
 | 9 | `POST /api/orders` | Customer | `@Transactional` two-step order lock | `201` `OrderDetail` (`PENDING_PAYMENT`) | `400` invalid remark, `404` store/address, `409` closed / empty cart / unavailable / cart changed |
-| 10 | `GET /api/orders?status=` | Customer | `@Transactional(readOnly = true)` | `200` list of `OrderDetail` | `400` unknown status filter |
+| 10 | `GET /api/orders` | Customer | Delegates to Member 3's `CustomerOrderService` (`readOnly`) | `200` `CustomerOrderSummary[]` | `401` not signed in, `403` non-customer |
 | 11 | `GET /api/orders/{orderId}` | Customer | `@Transactional(readOnly = true)` | `200` `OrderDetail` | `403` other customer's order, `404` missing |
 | 12 | `POST /api/orders/{orderId}/pay` | Customer | `@Transactional` conditional update + event | `200` `OrderDetail` (`PAID`) | `400` unsupported method, `403` non-owner, `404` missing, `409` not awaiting payment |
 | 13 | `POST /api/orders/{orderId}/cancel` | Customer | `@Transactional` conditional update + event | `200` `OrderDetail` (`CANCELLED`) | `403` non-owner, `404` missing, `409` not unpaid |
 
-**Contract-first pipeline.** The REST contract is authored as concept-scoped OpenAPI fragments — `api/openapi/spec/cart.yaml` and `api/openapi/spec/order.yaml` — while `api/openapi/spec/document.yaml` owns the top-level metadata (spec v0.6.0, *QuickBite Ordering, Realtime Fulfillment and SSE API*) and the shared `cookieAuth` scheme. `scripts/bundle-openapi.sh` deterministically bundles them into `api/openapi/openapi.yaml` (`--check` verifies zero drift), Redocly lints the bundle, and Orval generates typed `fetch` endpoints, TypeScript models, and Zod schemas under `frontend/src/shared/api/generated/`. The frontend feature layer unwraps the envelope in its own `api.ts`; pages never import generated code directly (enforced by `oxlint`).
+**Contract-first pipeline.** The REST contract is authored as concept-scoped OpenAPI fragments — `api/openapi/spec/cart.yaml` and `api/openapi/spec/order.yaml` — while `api/openapi/spec/document.yaml` owns the top-level metadata (spec v0.5.0, *QuickBite Realtime Fulfillment and SSE API*) and the shared `cookieAuth` scheme. `GET /api/orders` keeps Member 3's `Customer Orders` operation (`listCustomerOrders`) and `CustomerOrderSummary` schema unchanged; Member 2 adds `Storefront`, `Cart`, and ordering/write operations under separate tags. `scripts/bundle-openapi.sh` deterministically bundles them into `api/openapi/openapi.yaml` (`--check` verifies zero drift), Redocly lints the bundle, and Orval generates typed `fetch` endpoints, TypeScript models, and Zod schemas under `frontend/src/shared/api/generated/`. The frontend feature layer unwraps the envelope in its own `api.ts`; pages never import generated code directly (enforced by `oxlint`).
 
 ### 2.3 Frontend Architecture
 
-| Route | Page (`src/pages/ordering/`) | Feature view (`src/features/ordering/`) | URL query state | Primary data |
+| Route | Page | Feature view (`src/features/ordering/`) | URL query state | Primary data |
 |---|---|---|---|---|
-| `/` | `HomePage.vue` | `StoreSearchView.vue` | `city`, `keyword` (validated with Zod, shareable) | `GET /api/stores` |
-| `/stores/:id` | `StoreMenuPage.vue` | `StoreMenuView.vue` + `MenuItemCard` + `CartDrawer` | path param `id` | `GET /api/stores/{id}/menu`, `GET/POST/PATCH/DELETE /api/cart` |
-| `/checkout` | `CheckoutPage.vue` | `CheckoutView.vue` | `storeId` | `GET /api/orders/checkout-preview`, `POST /api/orders` |
-| `/pay/:orderId` | `CashierPage.vue` | `CashierView.vue` | path param `orderId` | `GET /api/orders/{id}`, `POST /api/orders/{id}/pay`, `POST /api/orders/{id}/cancel` |
-| `/orders` | `OrdersPage.vue` | `OrdersView.vue` | `status` (enum-validated) | `GET /api/orders`, pay/cancel commands |
+| `/` | Member 3's `home/HomePage.vue` (adds a customer "Order food" card → `/stores`) | — | — | `GET /api/auth/me` |
+| `/stores` | `ordering/StoreSearchPage.vue` | `StoreSearchView.vue` | `city`, `keyword` (validated with Zod, shareable) | `GET /api/stores` |
+| `/stores/:id` | `ordering/StoreMenuPage.vue` | `StoreMenuView.vue` + `MenuItemCard` + `CartDrawer` | path param `id` | `GET /api/stores/{id}/menu`, `GET/POST/PATCH/DELETE /api/cart` |
+| `/checkout` | `ordering/CheckoutPage.vue` | `CheckoutView.vue` | `storeId` | `GET /api/orders/checkout-preview`, `POST /api/orders` |
+| `/pay/:orderId` | `ordering/CashierPage.vue` | `CashierView.vue` | path param `orderId` | `GET /api/orders/{id}`, `POST /api/orders/{id}/pay`, `POST /api/orders/{id}/cancel` |
+| `/orders` | Member 3's `orders/CustomerOrdersPage.vue` (pay/cancel actions added) | Member 3's `CustomerOrdersList.vue` | — | `GET /api/orders` (summary), pay navigation & cancel mutation |
 
 The ordering feature lives in a single flat folder, `frontend/src/features/ordering/`, because `oxlint` forbids lateral imports across `features/*` and requires relative intra-feature imports:
 
-- **`api.ts`** — thin transport wrappers over the generated endpoints that unwrap `res.data`; `fetchSession` treats `401` on `GET /api/auth/me` as "guest" rather than an error.
-- **`queries.ts`** — hierarchical query keys that always embed scope IDs: `['ordering','stores',{city,keyword}]`, `['ordering','menu',storeId]`, `['ordering','cart',storeId]`, `['ordering','checkout',storeId]`, `['ordering','orders','list',status]`, `['ordering','orders','detail',orderId]`. Store-scoped queries never reuse cached data across keys.
-- **`commands.ts`** — mutations that write the server response straight into the cache on success, invalidate affected keys, and on `409` refetch the authoritative query **before** the error is surfaced to the UI (`onError` awaits `refetchQueries`).
-- **Views & presentational pieces** — `StoreSearchView`, `StoreMenuView`, `CheckoutView`, `CashierView`, `OrdersView`, `CartDrawer`, `MenuItemCard`, `OrderStatusBadge`, `SignInCard`, `CustomerOnlyGate`, `AccountBar`.
+- **`api.ts`** — thin transport wrappers over the generated ordering endpoints that unwrap `res.data`; shared session/auth and customer order history transports remain in Member 3's `features/auth` and `features/customer-orders`.
+- **`queries.ts`** — hierarchical query keys that always embed scope IDs: `['ordering','stores',{city,keyword}]`, `['ordering','menu',storeId]`, `['ordering','cart',storeId]`, `['ordering','checkout',storeId]`, `['ordering','orders','detail',orderId]`, plus `customerOrdersRoot: ['customer-orders']` shared with Member 3's history query. Store-scoped queries never reuse cached data across keys.
+- **`commands.ts`** — mutations that write the server response straight into the cache on success, invalidate affected keys (including `['customer-orders']`), and on `409` refetch the authoritative query **before** the error is surfaced to the UI (`onError` awaits `refetchQueries`).
+- **Views & presentational pieces** — `StoreSearchView`, `StoreMenuView`, `CheckoutView`, `CashierView`, `CartDrawer`, `MenuItemCard`; shared `shared/format` and `shared/domain/orderStatus` helpers are reused rather than duplicated.
 - **`labels.ts`** — the feature-owned bilingual dictionary (`EN` default, `中文` toggle); cached server values are locale-independent and every label, badge, button, and validation message is mapped at render time. Plain `Intl.NumberFormat` / `Intl.DateTimeFormat` render CNY amounts and timestamps for both locales.
-- **Navigation & auth boundaries** — features never import `vue-router`; views emit `OrderingRoute` intents (`{name:'store',storeId}`, `{name:'checkout',storeId}`, `{name:'pay',orderId}`, `{name:'orders',status?}`, `{name:'home'}`) and pages translate them into `router.push` calls. Because the baseline repository intentionally has no `/login` page or fake auth endpoints, protected views are wrapped in `CustomerOnlyGate`: guests receive an inline customer sign-in card (`POST /api/auth/login`), and signed-in merchant/courier accounts receive a "switch account" action.
+- **Navigation & auth boundaries** — features never import `vue-router`; views emit `OrderingRoute` intents (`{name:'stores'}`, `{name:'store',storeId}`, `{name:'checkout',storeId}`, `{name:'pay',orderId}`, `{name:'orders'}`) and pages translate them into `router.push` calls. Protected pages gate through Member 3's shared `useCurrentUserQuery` and redirect guests to `/login?redirect=...`; `features/auth`, the shell account bar and the login page are reused unchanged.
 - **Resilience & accessibility** — every view renders localized loading, empty, error, and forbidden states via `QbState`; forms use real `<form>` submit semantics and labelled native inputs; the cart drawer is an `aria-modal` dialog with Escape-to-close; async actions disable or track pending state through the UI SDK `Button` contract.
 
 ---
@@ -175,7 +181,7 @@ Member 2's slice maps directly onto the three normalized checkout-domain tables 
 | **Lock order** | `OrderService.createOrder` | `@Transactional` | `orders`, `order_item`, `cart_item` (via `CartSettlementPort`) | `FOR UPDATE` cart rows + delete row-count equality check | No |
 | **Pay order** | `OrderStateService.payOrder` | `@Transactional` | `orders` | Single conditional `UPDATE ... AND status = 'PENDING_PAYMENT'` | Yes — `OrderStatusChangedEvent(PAID)` |
 | **Cancel unpaid order** | `OrderStateService.cancelOrder` | `@Transactional` | `orders` | Single conditional `UPDATE ... AND status = 'PENDING_PAYMENT'` | Yes — `OrderStatusChangedEvent(CANCELLED)` |
-| Order history / detail | `OrderService.listOrders` / `getOrder` | `@Transactional(readOnly = true)` | — | Ownership check for single detail | No |
+| Order history / detail | Member 3's `CustomerOrderService.listOrders` / `OrderService.getOrder` | `@Transactional(readOnly = true)` | — | Ownership check for single detail | No |
 
 ### 4.2 Per-Store Cart Transactions
 
@@ -349,8 +355,8 @@ Consequences:
 ### 4.5 Read-Path Query Design
 
 - **Checkout preview**: one store lookup, one cart join, one address list query — three reads, no writes, wrapped in a read-only transaction.
-- **Order history (`GET /api/orders?status=`)**: headers are queried once with `JOIN store` for the display name, filtered by `user_id` and an optional status, ordered by `created_at DESC, order_id DESC` (served by `idx_orders_user_created`). The service parses `status` case-insensitively and rejects unknown values with `400` rather than silently returning an empty list. After headers are loaded, all `order_item` rows for the returned order IDs are fetched in one `WHERE order_id IN (:orderIds) ORDER BY order_id, order_item_id` batch (using `idx_order_item_order`) and grouped in memory — avoiding both N+1 queries and the row multiplication of a single header-plus-items join. Empty result sets skip the second query.
-- **Single order (`GET /api/orders/{orderId}`)**: ownership is checked first (`404` vs `403`), then header + items are assembled. `listOrders` and `getOrder` share the same DTO shape as the lock/payment responses, so the frontend has one `OrderDetail` model everywhere.
+- **Order history (`GET /api/orders`)**: Member 3's `CustomerOrderService`/`CustomerOrderRepository` summary query is preserved unchanged; Member 2's duplicate list query (`OrderService.listOrders` / `OrderRepository.listByUser`) was removed. `OrderController` delegates the list operation to `CustomerOrderService.listOrders(customerId)` and returns `CustomerOrderSummaryView[]` ordered by `created_at DESC, order_id DESC`, using `idx_orders_user_created`.
+- **Single order (`GET /api/orders/{orderId}`)**: ownership is checked first (`404` vs `403`), then the header and its items are assembled with one item query (`ORDER BY order_item_id`). `getOrder` shares the `OrderDetail` response shape with lock/payment so the cashier and checkout flow use one model; Member 3's history cards keep their lighter `CustomerOrderSummary` model.
 - **Store search (`GET /api/stores`)**: city is an exact filter; `keyword` is trimmed, limited to 80 characters, lower-cased, and escaped for `%`/`_` before `LIKE`. Keyword matching uses `LOWER(...) LIKE :pattern` on `store.name`, `cuisine_type`, `description`, or an `EXISTS` semi-join over available dishes (`menu_item` joined to `menu_category` for the store), which avoids duplicate store rows that a `LEFT JOIN` would produce. `available_dish_count` is a correlated `COUNT(*)` subquery; results are ordered open-first (`is_open DESC, store_id`). A second batched query over the matched store IDs collects up to three distinct matching dish names per store for display. `cities` comes from `SELECT DISTINCT city FROM store ORDER BY city`.
 - **Store menu (`GET /api/stores/{storeId}/menu`)**: the store profile is read with `404` on miss; categories are read ordered by `sort_order, category_id` and dishes by `category_id, item_id`, then grouped in memory into the two-level `parentId` structure — two queries in total regardless of menu size.
 
@@ -360,11 +366,11 @@ Consequences:
 
 | Failure | HTTP / code | Backend behavior | Frontend behavior |
 |---|---|---|---|
-| Missing/invalid ids, malformed JSON, quantity outside 1–99, remark > 255, unknown status filter, unsupported payment method | `400 / 40000` | `CartException.badRequest` / `OrderException.badRequest` / controller `@ExceptionHandler` for unreadable or missing parameters | Field-level message localized via `errorText(...)`; user corrects input |
-| No session | `401 / 40100` | `AuthService.requireCurrentUser` | `CustomerOnlyGate` shows inline sign-in card; mutation error shows "session expired" |
+| Missing/invalid ids, malformed JSON, quantity outside 1–99, remark > 255, unsupported payment method | `400 / 40000` | `CartException.badRequest` / `OrderException.badRequest` / controller `@ExceptionHandler` for unreadable or missing parameters | Field-level message localized via `errorText(...)`; user corrects input |
+| No session | `401 / 40100` | `AuthService.requireCurrentUser` | Protected ordering pages gate via shared `useCurrentUserQuery` and redirect to `/login?redirect=...`; mutation error shows "session expired" |
 | Non-customer role or another customer's order | `403 / 40300` | `requireCustomerId` / `OrderException.forbidden` | Customer-only notice with "switch account"; order detail shows access error |
 | Missing store, dish, cart line, address, or order | `404 / 40400` | `notFound(...)` | Dedicated "not found" state with navigation back to stores/orders |
-| Closed store, empty cart, unavailable dish, merged quantity > 99, cart changed during checkout, payment/cancel conflict | `409 / 40900` | `conflict(...)` → transaction rollback | `commands.ts` refetches the related query (`cart`, `checkoutPreview`, `orderDetail`, `orderLists`) **before** rejecting, then the page shows a localized "information was refreshed" message and the updated state |
+| Closed store, empty cart, unavailable dish, merged quantity > 99, cart changed during checkout, payment/cancel conflict | `409 / 40900` | `conflict(...)` → transaction rollback | `commands.ts` refetches the related query (`cart`, `checkoutPreview`, `orderDetail`, shared `['customer-orders']`) **before** rejecting, then the page shows a localized "information was refreshed" message and the updated state |
 
 The frontend enforces the same invariant as the backend: a `409` is never displayed against stale data. For example, if a second tab empties the cart before the customer submits `/checkout`, the `POST /api/orders` conflict triggers a refetch of `checkout-preview`; the view transitions to the "Nothing to check out" state. Likewise, a `409` on `/pay/:orderId` refetches the order detail so the cashier switches to the actual `PAID` / `CANCELLED` panel.
 
@@ -374,15 +380,15 @@ The frontend enforces the same invariant as the backend: a `409` is never displa
 
 ### 6.1 Backend
 
-`./mvnw verify` (Java 21, Spring Boot 3.5) completed with `BUILD SUCCESS`: **161 tests run, 0 failures, 0 errors, 12 skipped**, Spotless check passed, and Checkstyle reported **0 violations**. The ArchUnit suite `architecture.ModuleArchitectureTest` ran 11 architecture rules with 0 failures, confirming `internal` encapsulation, acyclic module dependencies, and table write ownership.
+`./mvnw verify` (Java 21, Spring Boot 3.5) completed with `BUILD SUCCESS`: **177 tests run, 0 failures, 0 errors, 18 skipped**, Spotless check passed, and Checkstyle reported **0 violations**. The ArchUnit suite `architecture.ModuleArchitectureTest` ran 11 architecture rules with 0 failures, confirming `internal` encapsulation, acyclic module dependencies, and table write ownership.
 
 | Test class | Tests | Focus |
 |---|---|---|
 | `modules.cart.internal.CartServiceTest` | 14 | Store-scoped read model, quantity validation, merge under lock, cap 99 conflict, ownership checks, clear |
 | `modules.cart.internal.CartControllerTest` | 7 | HTTP status/envelope mapping, auth/role guard, invalid request handling |
 | `modules.order.OrderStateServiceTest` | 8 | Pay/cancel conditional updates, ownership `403`/`404`, conflict on non-pending state, event payload publication |
-| `modules.order.internal.OrderServiceTest` | 16 | Lock transaction order and snapshots, empty/unavailable/closed conflicts, address ownership, row-count mismatch rollback, history filtering, preview |
-| `modules.order.internal.OrderControllerTest` | 6 | Lock `201`, preview, order list/detail, pay/cancel envelope mapping |
+| `modules.order.internal.OrderServiceTest` | 13 | Lock transaction order and snapshots, empty/unavailable/closed conflicts, address ownership, row-count mismatch rollback, preview |
+| `modules.order.internal.OrderControllerTest` | 8 | Lock `201`, preview, Member 3 order summary list delegation, detail, pay/cancel envelope mapping |
 | `modules.order.internal.StorefrontServiceTest` | 7 | Keyword normalization/escaping, matched dish limit, menu grouping, validation |
 | `modules.order.internal.StorefrontControllerTest` | 3 | public read-only storefront endpoints |
 | `persistence.OrderingFlowIntegrationTest` | 4 (skipped here) | MySQL-backed: per-store cart isolation & quantity rules; lock snapshots/price/clear cart/pay; cancel & cross-customer access; storefront search & menu |
@@ -396,16 +402,16 @@ The frontend enforces the same invariant as the backend: a `409` is never displa
 | Test file | Tests | Focus |
 |---|---|---|
 | `src/features/ordering/ordering.test.ts` | 5 | Store search render & filter/navigation emits; search error state; checkout submit posts `{storeId, addressId, remark}` and emits `pay`; `409` on create refetches preview before reporting; cashier pays with the selected method and shows the paid state |
-| `src/features/ordering/status.test.ts` | 4 | Placeholder interpolation, CNY/date formatting, seven status labels/tones in EN & ZH, payment method mapping |
-| `src/app/App.test.ts` | 3 | Shell + home page EN→中文 switch, unknown-path redirect, empty-state guards for `/orders`, `/checkout`, `/stores/:id`, `/pay/:orderId` |
+| `src/features/customer-orders/components/CustomerOrdersList.test.ts` | 4 | Member 3 history rendering/empty/401 preserved; pending orders expose Pay now / Cancel order actions emitting to the page |
+| `src/app/App.test.ts` | 4 | Member 3 shell + workspace home EN→中文 switch, `/health`, unknown-path redirect, signed-in customer opening `/orders` |
 
-Whole suite: **9 test files, 76 tests passed**. Production build: 396 modules transformed, `dist/` emitted successfully.
+Whole suite: **15 test files, 90 tests passed**. Production build completed successfully with `dist/` emitted.
 
 ### 6.3 Contract and Generated Client
 
 - `scripts/bundle-openapi.sh --check` — bundled `api/openapi/openapi.yaml` is in sync with fragments.
 - `redocly lint api/openapi/openapi.yaml` — valid, zero errors.
-- Orval generation completed; `frontend/src/shared/api/generated/` contains the storefront, cart, and orders endpoints plus models (`Cart`, `CartItem`, `CheckoutPreview`, `OrderDetail`, `OrderLine`, `StoreMenu`, `StoreSearchResult`, etc.) consumed through `features/ordering/api.ts`.
+- Orval generation completed; `frontend/src/shared/api/generated/` preserves Member 3's `customer-orders` endpoint and adds the `storefront`, `cart`, and ordering `orders` endpoints plus models (`Cart`, `CartItem`, `CheckoutPreview`, `OrderDetail`, `OrderLine`, `StoreMenu`, `StoreSearchResult`, etc.) consumed through `features/ordering/api.ts` and Member 3's `features/customer-orders/api.ts`.
 
 ---
 
@@ -415,7 +421,7 @@ Whole suite: **9 test files, 76 tests passed**. Production build: 396 modules tr
 |---|---|
 | Two-step order lock: address / item / price snapshots | `modules.order.internal.OrderService.createOrder` + `CartSettlementPort`; `orders` snapshot columns, `order_item.item_name/unit_price`; integration scenario `lockOrderSnapshotsPricesClearsCartAndPaySucceeds` |
 | Cashier payment transactions | `modules.order.OrderStateService.payOrder` / `cancelOrder`; conditional `UPDATE ... AND status = 'PENDING_PAYMENT'`; `OrderStatusChangedEvent` + after-commit listener |
-| Five owned routes & store-scoped cart drawer | `frontend/src/pages/ordering/*` (5 pages), `features/ordering/*` (views, queries, commands, labels) |
+| Four ordering-owned routes, home entry, history actions & store-scoped cart drawer | `frontend/src/pages/ordering/{StoreSearchPage,StoreMenuPage,CheckoutPage,CashierPage}.vue`, `features/ordering/*`; integration additions in Member 3's `pages/home/HomePage.vue` & `pages/orders/CustomerOrdersPage.vue` |
 | Store ordering & cashier architecture and transaction design report | This section (English) and its Chinese mirror |
 | Localized UI and contract hygiene | `features/ordering/labels.ts` (EN default / 中文), Zod-validated URL query filters, unified envelope, OpenAPI fragments + Orval client |
 
@@ -424,7 +430,7 @@ Whole suite: **9 test files, 76 tests passed**. Production build: 396 modules tr
 | Area | Files |
 |---|---|
 | Cart module | `backend/src/main/java/com/quickbite/modules/cart/{CartLine,CartSettlementPort}.java`; `cart/internal/{CartController,CartService,CartRepository,CartException,CartView,CartItemView,CartItemAddRequest,CartItemUpdateRequest}.java` |
-| Order module | `order/{OrderDetail,OrderLine,OrderStateService}.java`; `order/internal/{OrderController,OrderService,OrderRepository,OrderException,CreateOrderRequest,PayOrderRequest,CheckoutItemView,CheckoutPreviewView,AddressOptionView,StorefrontController,StorefrontService,StorefrontRepository,StorefrontException,StoreProfileView,StoreSummaryView,StoreSearchView,MenuItemView,MenuCategoryView,StoreMenuView}.java` |
+| Order module | `order/{OrderDetail,OrderLine,OrderStateService}.java`; `order/internal/{OrderController,OrderService,OrderRepository,OrderException,CreateOrderRequest,PayOrderRequest,CheckoutItemView,CheckoutPreviewView,AddressOptionView,StorefrontController,StorefrontService,StorefrontRepository,StorefrontException,StoreProfileView,StoreSummaryView,StoreSearchView,MenuItemView,MenuCategoryView,StoreMenuView}.java`; Member 3's `{CustomerOrderRepository,CustomerOrderService,CustomerOrderSummaryView}.java` preserved |
 | Backend tests | `modules/cart/internal/{CartServiceTest,CartControllerTest}.java`; `modules/order/OrderStateServiceTest.java`; `modules/order/internal/{OrderServiceTest,OrderControllerTest,StorefrontServiceTest,StorefrontControllerTest}.java`; `persistence/OrderingFlowIntegrationTest.java` |
 | API contract | `api/openapi/spec/{cart.yaml,order.yaml,document.yaml}`; bundled `api/openapi/openapi.yaml`; generated `frontend/src/shared/api/generated/**` |
-| Frontend | `frontend/src/features/ordering/*`; `frontend/src/pages/ordering/*`; `frontend/src/app/router.ts`; `frontend/src/app/App.test.ts` |
+| Frontend | `frontend/src/features/ordering/*`; `frontend/src/pages/ordering/{StoreSearchPage,StoreMenuPage,CheckoutPage,CashierPage,navigation.ts}`; integration hooks in `pages/home/HomePage.vue`, `pages/orders/CustomerOrdersPage.vue`, `features/customer-orders/{labels.ts,components/CustomerOrdersList.vue}`; `frontend/src/app/router.ts`; Member 3's `frontend/src/app/App.test.ts` preserved |

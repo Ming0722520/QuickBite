@@ -4,10 +4,12 @@
 中文对照版 · [English submission version](./member-2-architecture-and-transaction-design.md)
 
 > 本文档对应成员二在 `awu123-create/QuickBite` 仓库（基线提交 `eb6b9d3`）中负责的纵向切片：
-> **首页门店/菜品搜索 → 门店菜单与按店隔离购物车 → 结算确认与锁单（`PENDING_PAYMENT`）
-> → 专属收银台付款（`PAID`）→ 订单历史（继续支付 / 取消未付订单 `CANCELLED`）**。
-> 内容覆盖后端 `cart`、`order` 模块、五个前端路由、OpenAPI 契约与生成客户端，以及映射到成员四
-> LDM / PDM 的两步锁单与收银支付事务设计。正式提交以英文版为准，本文为中文对照。
+> **门店/菜品搜索 → 门店菜单与按店隔离购物车 → 结算确认与锁单（`PENDING_PAYMENT`）
+> → 专属收银台付款（`PAID`）→ 从订单历史继续支付 / 取消未付订单（`CANCELLED`）**。
+> 成员三已交付的工作区首页（`/`）、共享登录壳层（`/login`）与顾客订单历史（`/orders`）直接复用、不重复实现：
+> 成员二只在现有页面上增加点餐入口卡片与待付款订单的继续支付/取消操作。本文档覆盖后端 `cart`、`order` 模块、
+> 四个点餐流程自有前端路由、OpenAPI 契约与生成客户端，以及映射到成员四 LDM / PDM 的两步锁单与收银支付事务设计。
+> 正式提交以英文版为准，本文为中文对照。
 
 ---
 
@@ -17,7 +19,7 @@
 
 | 维度 | 成员二职责 | 实现位置 |
 |---|---|---|
-| 前端路由（唯一负责人） | `/`、`/stores/:id`、`/checkout`、`/pay/:orderId`、`/orders` | `frontend/src/pages/ordering/{HomePage,StoreMenuPage,CheckoutPage,CashierPage,OrdersPage}.vue` |
+| 前端路由（点餐流程） | `/stores`、`/stores/:id`、`/checkout`、`/pay/:orderId`；成员三 `/` 页面的点餐入口与 `/orders` 页面的付款/取消操作 | `frontend/src/pages/ordering/{StoreSearchPage,StoreMenuPage,CheckoutPage,CashierPage}.vue`；`pages/home/HomePage.vue`、`pages/orders/CustomerOrdersPage.vue` 集成扩展 |
 | 后端模块 | `CartController`、`OrderController`、共享 `OrderStateService` | `modules.cart.internal.CartController`、`modules.order.internal.OrderController`、`modules.order.OrderStateService` |
 | 主写数据表（3 张） | `cart_item`（cart 模块）；`orders`（创建、`PAID`、`CANCELLED`）与 `order_item`（order 模块） | `CartRepository` 只写 `cart_item`；`OrderRepository` 只写 `orders` / `order_item` |
 | 两步锁单 | 单个本地 `@Transactional` 方法内原子写入地址/菜品/价格快照并清空本店购物车 | `OrderService.createOrder(...)` + `CartSettlementPort` |
@@ -29,6 +31,7 @@
 - **`PAID` 之后的履约状态流转**（`PAID → PREPARING → READY → DELIVERING → DELIVERED`）归成员三；成员二不写入这些状态，`payOrder` 止步于 `PAID`。
 - **主数据写入**（`app_user`、`customer_address`、`store`、`merchant_store`、`menu_category`、`menu_item`）归成员一；成员二仅只读 `customer_address`、`store`、`menu_category`、`menu_item` 用于快照与点餐门面展示。
 - **无 `payment` 表、无付款后取消、无退款**：`payment_method` 与 `paid_at` 内嵌在 `orders`；取消 SQL 的状态谓词只允许 `PENDING_PAYMENT`。
+- **工作区首页、共享登录壳层与顾客订单历史**（`/`、`/login`、`/orders`、`features/auth`、`features/customer-orders`）归成员三；成员二保留这些文件不重复实现，仅在首页增加点餐入口、在历史页增加继续支付/取消操作。
 - **不直接依赖 SSE**：订单模块通过 Spring 的 `ApplicationEventPublisher` 发布 `OrderStatusChangedEvent`；由成员三的 `SseNotificationListener` 在事务提交后调用 `SseHub` 推送。
 
 ---
@@ -42,17 +45,17 @@
 | 包 | 公开（跨模块）契约 | 内部实现 | 只读关联表 | 写入表 |
 |---|---|---|---|---|
 | `com.quickbite.modules.cart` | `CartLine`、`CartSettlementPort` | `CartController`、`CartService`、`CartRepository`、`CartView`、`CartItemView`、`CartItemAddRequest`、`CartItemUpdateRequest`、`CartException` | `store`、`menu_item`、`menu_category` | **`cart_item`** |
-| `com.quickbite.modules.order` | `OrderStatus`、`OrderDetail`、`OrderLine`、`OrderStateService`、`OrderStatusChangedEvent`、`OrderFulfillmentTransitions`、`OrderStatusSignal` | `OrderController`、`OrderService`、`OrderRepository`、`StorefrontController`、`StorefrontService`、`StorefrontRepository`、请求/响应 record、`OrderException`、`StorefrontException` | `store`、`menu_category`、`menu_item`、`customer_address` | **`orders`**、**`order_item`** |
+| `com.quickbite.modules.order` | `OrderStatus`、`OrderDetail`、`OrderLine`、`OrderStateService`、`OrderStatusChangedEvent`、`OrderFulfillmentTransitions`、`OrderStatusSignal` | `OrderController`、`OrderService`、`OrderRepository`、`StorefrontController`、`StorefrontService`、`StorefrontRepository`、请求/响应 record、`OrderException`、`StorefrontException`；保留成员三的 `CustomerOrderRepository`、`CustomerOrderService`、`CustomerOrderSummaryView` | `store`、`menu_category`、`menu_item`、`customer_address` | **`orders`**、**`order_item`** |
 
 两个关键边界决策：
 
 1. **以购物车结算端口替代跨模块 SQL 写入。** 锁单事务必须在行锁保护下读取顾客本店购物车并删除对应行，但 `cart_item` 的写权限只属于 `modules.cart`。`cart` 根包的 `CartSettlementPort` 暴露 `loadStoreCart`、`loadStoreCartForUpdate`、`removeStoreCartItems` 三个方法，由 `CartRepository` 使用同一个 `JdbcClient` 连接实现，因此直接参与调用方已开启的事务，端口内部不会再开新事务。依赖方向严格保持 `order → cart`（无环），`cart` 对 `order` 零引用。
-2. **点餐门面只读适配器位于 `order.internal`。** 基线仓库中成员一的 `store`、`menu`、`address` 模块尚未落地。为了让五个路由可运行、同时不创建空占位模块、不越权写入他人归属表，`StorefrontController` / `StorefrontService` / `StorefrontRepository` 提供公开接口 `GET /api/stores` 与 `GET /api/stores/{storeId}/menu`，仅对 `store`、`menu_category`、`menu_item` 执行 `SELECT`。这是显式的只读适配层：不拥有任何写表 SQL，后续可原样迁移到成员一模块之后，HTTP 契约与数据库结构均无需变化。
+2. **点餐门面只读适配器位于 `order.internal`。** 基线仓库中成员一的 `store`、`menu`、`address` 模块尚未落地。为了让点餐流程页面与 `/stores` 入口可运行、同时不创建空占位模块、不越权写入他人归属表，`StorefrontController` / `StorefrontService` / `StorefrontRepository` 提供公开接口 `GET /api/stores` 与 `GET /api/stores/{storeId}/menu`，仅对 `store`、`menu_category`、`menu_item` 执行 `SELECT`。这是显式的只读适配层：不拥有任何写表 SQL，后续可原样迁移到成员一模块之后，HTTP 契约与数据库结构均无需变化。
 
 ```mermaid
 flowchart LR
   subgraph WEB["Vue 3 SPA — frontend/src"]
-    PAGES["pages/ordering/*.vue<br/>5 个路由页面"]
+    PAGES["pages/ordering/*.vue<br/>4 个点餐页面"]
     FEAT["features/ordering<br/>api · queries · commands · 视图 · 词典"]
     GEN["shared/api/generated<br/>Orval 生成客户端"]
     PAGES --> FEAT --> GEN
@@ -107,31 +110,32 @@ flowchart LR
 | 7 | `DELETE /api/cart?storeId=` | 顾客 | `@Transactional` 清理本店购物车 | `200` 清空后的 `CartView` | `404` 门店不存在 |
 | 8 | `GET /api/orders/checkout-preview?storeId=` | 顾客 | `@Transactional(readOnly = true)` | `200` 商品、合计、地址列表与建议默认地址 | `404` 门店不存在 |
 | 9 | `POST /api/orders` | 顾客 | `@Transactional` 两步锁单 | `201` `OrderDetail`（`PENDING_PAYMENT`） | `400` 备注超长、`404` 门店/地址、`409` 打烊 / 空车 / 已下架 / 购物车变化 |
-| 10 | `GET /api/orders?status=` | 顾客 | `@Transactional(readOnly = true)` | `200` `OrderDetail` 列表 | `400` 非法状态筛选 |
+| 10 | `GET /api/orders` | 顾客 | 委托成员三 `CustomerOrderService`（只读） | `200` `CustomerOrderSummary[]` | `401` 未登录、`403` 非顾客 |
 | 11 | `GET /api/orders/{orderId}` | 顾客 | `@Transactional(readOnly = true)` | `200` `OrderDetail` | `403` 他人订单、`404` 不存在 |
 | 12 | `POST /api/orders/{orderId}/pay` | 顾客 | `@Transactional` 条件更新 + 领域事件 | `200` `OrderDetail`（`PAID`） | `400` 付款方式不支持、`403` 非本人、`404` 不存在、`409` 非待付款 |
 | 13 | `POST /api/orders/{orderId}/cancel` | 顾客 | `@Transactional` 条件更新 + 领域事件 | `200` `OrderDetail`（`CANCELLED`） | `403` 非本人、`404` 不存在、`409` 非待付款 |
 
-**契约优先流水线。** REST 契约按业务概念拆分为 OpenAPI 分片：`api/openapi/spec/cart.yaml` 与 `api/openapi/spec/order.yaml`；`api/openapi/spec/document.yaml` 负责顶层元数据（规范版本 0.6.0，标题 *QuickBite Ordering, Realtime Fulfillment and SSE API*）与共享 `cookieAuth`。`scripts/bundle-openapi.sh` 确定性地合并为 `api/openapi/openapi.yaml`（`--check` 校验零漂移），Redocly 执行 lint，Orval 生成类型化 `fetch` 端点、TypeScript 模型与 Zod 请求校验至 `frontend/src/shared/api/generated/`。前端仅在 feature 层 `api.ts` 解包信封；页面不得直接导入生成客户端（由 `oxlint` 限制）。
+**契约优先流水线。** REST 契约按业务概念拆分为 OpenAPI 分片：`api/openapi/spec/cart.yaml` 与 `api/openapi/spec/order.yaml`；`api/openapi/spec/document.yaml` 负责顶层元数据（规范版本 0.5.0，标题 *QuickBite Realtime Fulfillment and SSE API*）与共享 `cookieAuth`。`GET /api/orders` 保持成员三的 `Customer Orders` 操作（`listCustomerOrders`）与 `CustomerOrderSummary` Schema 不变；成员二在独立的 `Storefront`、`Cart` 与订单写入标签下新增接口。`scripts/bundle-openapi.sh` 确定性地合并为 `api/openapi/openapi.yaml`（`--check` 校验零漂移），Redocly 执行 lint，Orval 生成类型化 `fetch` 端点、TypeScript 模型与 Zod 请求校验至 `frontend/src/shared/api/generated/`。前端仅在 feature 层 `api.ts` 解包信封；页面不得直接导入生成客户端（由 `oxlint` 限制）。
 
 ### 2.3 前端架构
 
-| 路由 | 页面（`src/pages/ordering/`） | Feature 视图（`src/features/ordering/`） | URL 查询状态 | 主要数据 |
+| 路由 | 页面 | Feature 视图（`src/features/ordering/`） | URL 查询状态 | 主要数据 |
 |---|---|---|---|---|
-| `/` | `HomePage.vue` | `StoreSearchView.vue` | `city`、`keyword`（Zod 校验，可分享） | `GET /api/stores` |
-| `/stores/:id` | `StoreMenuPage.vue` | `StoreMenuView.vue` + `MenuItemCard` + `CartDrawer` | 路径参数 `id` | `GET /api/stores/{id}/menu`、`GET/POST/PATCH/DELETE /api/cart` |
-| `/checkout` | `CheckoutPage.vue` | `CheckoutView.vue` | `storeId` | `GET /api/orders/checkout-preview`、`POST /api/orders` |
-| `/pay/:orderId` | `CashierPage.vue` | `CashierView.vue` | 路径参数 `orderId` | `GET /api/orders/{id}`、`POST /api/orders/{id}/pay`、`POST /api/orders/{id}/cancel` |
-| `/orders` | `OrdersPage.vue` | `OrdersView.vue` | `status`（枚举校验） | `GET /api/orders`、付款/取消命令 |
+| `/` | 成员三 `home/HomePage.vue`（为顾客增加“去点餐”卡片 → `/stores`） | — | — | `GET /api/auth/me` |
+| `/stores` | `ordering/StoreSearchPage.vue` | `StoreSearchView.vue` | `city`、`keyword`（Zod 校验，可分享） | `GET /api/stores` |
+| `/stores/:id` | `ordering/StoreMenuPage.vue` | `StoreMenuView.vue` + `MenuItemCard` + `CartDrawer` | 路径参数 `id` | `GET /api/stores/{id}/menu`、`GET/POST/PATCH/DELETE /api/cart` |
+| `/checkout` | `ordering/CheckoutPage.vue` | `CheckoutView.vue` | `storeId` | `GET /api/orders/checkout-preview`、`POST /api/orders` |
+| `/pay/:orderId` | `ordering/CashierPage.vue` | `CashierView.vue` | 路径参数 `orderId` | `GET /api/orders/{id}`、`POST /api/orders/{id}/pay`、`POST /api/orders/{id}/cancel` |
+| `/orders` | 成员三 `orders/CustomerOrdersPage.vue`（新增付款/取消操作） | 成员三 `CustomerOrdersList.vue` | — | `GET /api/orders`（摘要）、跳转收银台与取消命令 |
 
 点餐 feature 采用扁平目录 `frontend/src/features/ordering/`（`oxlint` 禁止 `features/*` 横向互引，feature 内仅允许相对导入）：
 
-- **`api.ts`** —— 生成端点的薄封装，统一解包 `res.data`；`fetchSession` 将 `GET /api/auth/me` 的 `401` 视为“游客态”而非请求错误。
-- **`queries.ts`** —— 带作用域 ID 的层级查询键：`['ordering','stores',{city,keyword}]`、`['ordering','menu',storeId]`、`['ordering','cart',storeId]`、`['ordering','checkout',storeId]`、`['ordering','orders','list',status]`、`['ordering','orders','detail',orderId]`；门店作用域查询绝不跨键复用缓存数据。
-- **`commands.ts`** —— 所有写命令在成功时直接用服务端响应回填缓存并失效相关键；收到 `409` 时在通知调用方之前先 `await refetchQueries` 拉取权威状态（`onError` 中实现）。
-- **视图与展示组件** —— `StoreSearchView`、`StoreMenuView`、`CheckoutView`、`CashierView`、`OrdersView`、`CartDrawer`、`MenuItemCard`、`OrderStatusBadge`、`SignInCard`、`CustomerOnlyGate`、`AccountBar`。
+- **`api.ts`** —— 生成端点的薄封装，统一解包 `res.data`；共享会话/认证与顾客订单历史传输分别留在成员三的 `features/auth` 与 `features/customer-orders`。
+- **`queries.ts`** —— 带作用域 ID 的层级查询键：`['ordering','stores',{city,keyword}]`、`['ordering','menu',storeId]`、`['ordering','cart',storeId]`、`['ordering','checkout',storeId]`、`['ordering','orders','detail',orderId]`，以及与成员三历史查询共享的 `customerOrdersRoot: ['customer-orders']`；门店作用域查询绝不跨键复用缓存数据。
+- **`commands.ts`** —— 所有写命令在成功时直接用服务端响应回填缓存并失效相关键（含 `['customer-orders']`）；收到 `409` 时在通知调用方之前先 `await refetchQueries` 拉取权威状态（`onError` 中实现）。
+- **视图与展示组件** —— `StoreSearchView`、`StoreMenuView`、`CheckoutView`、`CashierView`、`CartDrawer`、`MenuItemCard`；复用 `shared/format` 与 `shared/domain/orderStatus`，不再重复实现。
 - **`labels.ts`** —— feature 自有双语词典（默认 `EN`，可切换 `中文`）；缓存值不依赖语言，所有标签、徽章、按钮与校验文案在渲染时映射；金额与时间使用 `Intl.NumberFormat` / `Intl.DateTimeFormat` 按语言格式化（CNY）。
-- **导航与登录边界** —— feature 不导入 `vue-router`；视图只发出 `OrderingRoute` 路由意图（`{name:'store',storeId}`、`{name:'checkout',storeId}`、`{name:'pay',orderId}`、`{name:'orders',status?}`、`{name:'home'}`），由 pages 转为 `router.push`。基线仓库明确不提供 `/login` 页面或伪造认证接口，因此受保护视图统一包裹 `CustomerOnlyGate`：游客看到内联顾客登录卡片（`POST /api/auth/login`），已登录的商家/骑手账号看到“切换账号”操作。
+- **导航与登录边界** —— feature 不导入 `vue-router`；视图只发出 `OrderingRoute` 路由意图（`{name:'stores'}`、`{name:'store',storeId}`、`{name:'checkout',storeId}`、`{name:'pay',orderId}`、`{name:'orders'}`），由 pages 转为 `router.push`。受保护页面通过成员三共享的 `useCurrentUserQuery` 鉴权并将游客重定向到 `/login?redirect=...`；`features/auth`、壳层账号区与登录页直接复用，不重复实现。
 - **健壮性与可访问性** —— 各视图通过 `QbState` 渲染本地化的加载、空、错误、无权限状态；表单使用真实 `<form>` 提交与带 `label` 的原生输入；购物车抽屉为 `aria-modal` 对话框并支持 Esc 关闭；异步按钮通过 UI SDK `Button` 约定处理禁用/等待态。
 
 ---
@@ -172,7 +176,7 @@ flowchart LR
 | **锁单** | `OrderService.createOrder` | `@Transactional` | `orders`、`order_item`、`cart_item`（经 `CartSettlementPort`） | 购物车行 `FOR UPDATE` + 删除行数一致性校验 | 否 |
 | **收银付款** | `OrderStateService.payOrder` | `@Transactional` | `orders` | 单条条件 `UPDATE ... AND status = 'PENDING_PAYMENT'` | 是 —— `OrderStatusChangedEvent(PAID)` |
 | **取消未付订单** | `OrderStateService.cancelOrder` | `@Transactional` | `orders` | 单条条件 `UPDATE ... AND status = 'PENDING_PAYMENT'` | 是 —— `OrderStatusChangedEvent(CANCELLED)` |
-| 订单历史 / 详情 | `OrderService.listOrders` / `getOrder` | `@Transactional(readOnly = true)` | — | 单订单详情先做归属校验 | 否 |
+| 订单历史 / 详情 | 成员三 `CustomerOrderService.listOrders` / `OrderService.getOrder` | `@Transactional(readOnly = true)` | — | 单订单详情先做归属校验 | 否 |
 
 ### 4.2 按店隔离购物车事务
 
@@ -346,8 +350,8 @@ public void onOrderStatusChanged(OrderStatusChangedEvent event)
 ### 4.5 读路径查询设计
 
 - **结算预览**：一次门店查询、一次购物车关联查询、一次地址列表查询——三次只读，无写入，包在只读事务中。
-- **订单历史（`GET /api/orders?status=`）**：先单次查询主记录并 `JOIN store` 取店名，按 `user_id` 与可选状态过滤，`ORDER BY created_at DESC, order_id DESC`（命中 `idx_orders_user_created`）；服务层对 `status` 大小写不敏感解析，非法值返回 `400` 而非静默返回空列表。取得主记录后，用一条 `WHERE order_id IN (:orderIds) ORDER BY order_id, order_item_id` 批量查询所有明细（命中 `idx_order_item_order`）再在内存分组——既避免 N+1，也避免主表+明细单次 JOIN 造成的行膨胀；空结果集直接跳过第二次查询。
-- **单订单详情（`GET /api/orders/{orderId}`）**：先做归属校验（区分 `404` 与 `403`），再组装主记录与明细。`listOrders` 与 `getOrder` 复用与锁单/付款响应相同的 DTO，前端在全流程只需维护一个 `OrderDetail` 模型。
+- **订单历史（`GET /api/orders`）**：原样保留成员三的 `CustomerOrderService` / `CustomerOrderRepository` 摘要查询，删除成员二重复实现的列表查询（`OrderService.listOrders` / `OrderRepository.listByUser`）。`OrderController` 将列表请求委托给 `CustomerOrderService.listOrders(customerId)`，返回按 `created_at DESC, order_id DESC` 排序（命中 `idx_orders_user_created`）的 `CustomerOrderSummaryView[]`。
+- **单订单详情（`GET /api/orders/{orderId}`）**：先做归属校验（区分 `404` 与 `403`），再以一次明细查询（`ORDER BY order_item_id`）组装主记录与明细。`getOrder` 与锁单/付款响应共用 `OrderDetail`，收银台与结算流程只维护一个模型；成员三的订单历史卡片继续使用更轻量的 `CustomerOrderSummary`。
 - **门店搜索（`GET /api/stores`）**：`city` 精确过滤；`keyword` 去空白、限长 80 字符、转小写并转义 `%`/`_` 后构造 `LIKE`。关键词匹配 `store.name`、`cuisine_type`、`description`，或通过 `EXISTS` 半连接匹配该店任一可售菜品（`menu_item` 关联 `menu_category`），避免 `LEFT JOIN` 造成门店重复行。`available_dish_count` 用相关 `COUNT(*)` 子查询；排序为营业中优先（`is_open DESC, store_id`）。随后对命中门店 ID 批量查询可售菜品名称，每店最多取 3 个不同命中菜名展示。`cities` 来自 `SELECT DISTINCT city FROM store ORDER BY city`。
 - **门店菜单（`GET /api/stores/{storeId}/menu`）**：先读门店资料（不存在 `404`）；分类按 `sort_order, category_id`、菜品按 `category_id, item_id` 查询后在内存组装为带 `parentId` 的两级结构——无论菜单多大都只需两次查询。
 
@@ -357,11 +361,11 @@ public void onOrderStatusChanged(OrderStatusChangedEvent event)
 
 | 失败场景 | HTTP / 业务码 | 后端行为 | 前端行为 |
 |---|---|---|---|
-| 非法/缺失 ID、畸形 JSON、数量不在 1–99、备注超过 255、非法状态筛选、不支持的付款方式 | `400 / 40000` | `CartException.badRequest` / `OrderException.badRequest` / 控制器对不可读或缺失参数的 `@ExceptionHandler` | 通过 `errorText(...)` 本地化提示，用户修正输入 |
-| 未登录 | `401 / 40100` | `AuthService.requireCurrentUser` | `CustomerOnlyGate` 显示内联登录卡片；写操作提示“登录已过期” |
+| 非法/缺失 ID、畸形 JSON、数量不在 1–99、备注超过 255、不支持的付款方式 | `400 / 40000` | `CartException.badRequest` / `OrderException.badRequest` / 控制器对不可读或缺失参数的 `@ExceptionHandler` | 通过 `errorText(...)` 本地化提示，用户修正输入 |
+| 未登录 | `401 / 40100` | `AuthService.requireCurrentUser` | 受保护点餐页面通过共享 `useCurrentUserQuery` 鉴权并重定向 `/login?redirect=...`；写操作提示“登录已过期” |
 | 非顾客角色或访问他人订单 | `403 / 40300` | `requireCustomerId` / `OrderException.forbidden` | 展示仅限顾客提示并可“切换账号”；订单详情展示无权限错误 |
 | 门店、菜品、购物车行、地址或订单不存在 | `404 / 40400` | `notFound(...)` | 展示专用“未找到”状态并提供返回门店/订单的导航 |
-| 门店打烊、空车、菜品下架、累加超 99、锁单期间购物车变化、付款/取消失败 | `409 / 40900` | `conflict(...)` → 事务回滚 | `commands.ts` 在拒绝 Promise **之前**先重新拉取相关查询（`cart`、`checkoutPreview`、`orderDetail`、`orderLists`），页面随后展示本地化“数据已刷新”提示与最新状态 |
+| 门店打烊、空车、菜品下架、累加超 99、锁单期间购物车变化、付款/取消失败 | `409 / 40900` | `conflict(...)` → 事务回滚 | `commands.ts` 在拒绝 Promise **之前**先重新拉取相关查询（`cart`、`checkoutPreview`、`orderDetail`、共享 `['customer-orders']`），页面随后展示本地化“数据已刷新”提示与最新状态 |
 
 前端与后端保持同一不变量：`409` 绝不基于陈旧数据展示。例如另一标签页先清空了购物车，顾客在 `/checkout` 提交时 `POST /api/orders` 冲突会触发 `checkout-preview` 重取，视图随即切换到“购物车为空”状态；`/pay/:orderId` 收到 `409` 时会重取订单详情，收银台立即切换为实际的 `PAID` / `CANCELLED` 面板。
 
@@ -371,15 +375,15 @@ public void onOrderStatusChanged(OrderStatusChangedEvent event)
 
 ### 6.1 后端
 
-`./mvnw verify`（Java 21、Spring Boot 3.5）执行结果 `BUILD SUCCESS`：**共运行 161 个测试，0 失败、0 错误、12 跳过**，Spotless 检查通过，Checkstyle **0 违规**。ArchUnit 套件 `architecture.ModuleArchitectureTest` 运行 11 条架构规则全部通过，确认 `internal` 封装、模块依赖无环与写表归属。
+`./mvnw verify`（Java 21、Spring Boot 3.5）执行结果 `BUILD SUCCESS`：**共运行 177 个测试，0 失败、0 错误、18 跳过**，Spotless 检查通过，Checkstyle **0 违规**。ArchUnit 套件 `architecture.ModuleArchitectureTest` 运行 11 条架构规则全部通过，确认 `internal` 封装、模块依赖无环与写表归属。
 
 | 测试类 | 用例数 | 关注点 |
 |---|---|---|
 | `modules.cart.internal.CartServiceTest` | 14 | 按店读模型、数量校验、行锁累加、99 上限冲突、归属校验、清空 |
 | `modules.cart.internal.CartControllerTest` | 7 | HTTP 状态/信封映射、鉴权与角色守卫、非法请求处理 |
 | `modules.order.OrderStateServiceTest` | 8 | 付款/取消条件更新、归属 `403`/`404`、非待付款冲突、事件载荷发布 |
-| `modules.order.internal.OrderServiceTest` | 16 | 锁单步骤与快照、空车/下架/打烊冲突、地址归属、删除行数不一致回滚、历史筛选、结算预览 |
-| `modules.order.internal.OrderControllerTest` | 6 | 锁单 `201`、预览、订单列表/详情、付款/取消信封映射 |
+| `modules.order.internal.OrderServiceTest` | 13 | 锁单步骤与快照、空车/下架/打烊冲突、地址归属、删除行数不一致回滚、结算预览 |
+| `modules.order.internal.OrderControllerTest` | 8 | 锁单 `201`、预览、委托成员三订单摘要列表、详情、付款/取消信封映射 |
 | `modules.order.internal.StorefrontServiceTest` | 7 | 关键词规范化/转义、命中菜品数量上限、菜单分组、参数校验 |
 | `modules.order.internal.StorefrontControllerTest` | 3 | 公开只读点餐门面接口 |
 | `persistence.OrderingFlowIntegrationTest` | 4（本环境跳过） | 依赖 MySQL：按店隔离与数量规则；锁单快照/价格/清车与付款；取消与跨顾客访问；点餐搜索与菜单 |
@@ -393,16 +397,16 @@ public void onOrderStatusChanged(OrderStatusChangedEvent event)
 | 测试文件 | 用例数 | 关注点 |
 |---|---|---|
 | `src/features/ordering/ordering.test.ts` | 5 | 门店搜索渲染与筛选/导航事件；搜索错误态；结算提交发送 `{storeId, addressId, remark}` 并发出 `pay` 意图；锁单 `409` 先重取预览再报告；收银台按所选方式付款并展示付款成功态 |
-| `src/features/ordering/status.test.ts` | 4 | 占位符插值、CNY/时间格式化、7 种状态中英标签与色调、付款方式映射 |
-| `src/app/App.test.ts` | 3 | 外壳 + 首页 EN→中文切换、未知路径重定向、`/orders`、`/checkout`、`/stores/:id`、`/pay/:orderId` 空参守卫状态 |
+| `src/features/customer-orders/components/CustomerOrdersList.test.ts` | 4 | 保留成员三历史渲染/空态/401 用例；待付款订单展示“去支付 / 取消订单”并发出对应事件 |
+| `src/app/App.test.ts` | 4 | 成员三壳层 + 工作区首页 EN→中文切换、`/health`、未知路径重定向、已登录顾客进入 `/orders` |
 
-全量结果：**9 个测试文件、76 个用例全部通过**。生产构建成功：转换 396 个模块并生成 `dist/`。
+全量结果：**15 个测试文件、90 个用例全部通过**。生产构建成功并生成 `dist/`。
 
 ### 6.3 契约与生成客户端
 
 - `scripts/bundle-openapi.sh --check` —— 合并产物 `api/openapi/openapi.yaml` 与分片保持同步。
 - `redocly lint api/openapi/openapi.yaml` —— 校验通过，无错误。
-- Orval 生成完成：`frontend/src/shared/api/generated/` 包含 storefront、cart、orders 端点及模型（`Cart`、`CartItem`、`CheckoutPreview`、`OrderDetail`、`OrderLine`、`StoreMenu`、`StoreSearchResult` 等），统一经 `features/ordering/api.ts` 解包使用。
+- Orval 生成完成：`frontend/src/shared/api/generated/` 保留成员三的 `customer-orders` 端点，并新增 `storefront`、`cart`、点餐 `orders` 端点及模型（`Cart`、`CartItem`、`CheckoutPreview`、`OrderDetail`、`OrderLine`、`StoreMenu`、`StoreSearchResult` 等），分别经 `features/ordering/api.ts` 与成员三的 `features/customer-orders/api.ts` 解包使用。
 
 ---
 
@@ -412,7 +416,7 @@ public void onOrderStatusChanged(OrderStatusChangedEvent event)
 |---|---|
 | 两步锁单：地址 / 菜品 / 价格快照 | `modules.order.internal.OrderService.createOrder` + `CartSettlementPort`；`orders` 快照列、`order_item.item_name/unit_price`；集成场景 `lockOrderSnapshotsPricesClearsCartAndPaySucceeds` |
 | 收银支付事务 | `modules.order.OrderStateService.payOrder` / `cancelOrder`；条件 `UPDATE ... AND status = 'PENDING_PAYMENT'`；`OrderStatusChangedEvent` + 提交后监听 |
-| 五个负责路由与按店隔离购物车抽屉 | `frontend/src/pages/ordering/*`（5 个页面）、`features/ordering/*`（视图、queries、commands、词典） |
+| 四个点餐自有路由、首页入口、历史操作与按店隔离购物车抽屉 | `frontend/src/pages/ordering/{StoreSearchPage,StoreMenuPage,CheckoutPage,CashierPage}.vue`、`features/ordering/*`；成员三 `pages/home/HomePage.vue` 与 `pages/orders/CustomerOrdersPage.vue` 的增量扩展 |
 | 门店点餐与收银架构及事务设计报告 | 本节英文版与中文对照版 |
 | 双语界面与契约卫生 | `features/ordering/labels.ts`（默认 EN / 中文）、Zod 校验 URL 筛选、统一信封、OpenAPI 分片 + Orval 客户端 |
 
@@ -421,7 +425,7 @@ public void onOrderStatusChanged(OrderStatusChangedEvent event)
 | 区域 | 文件 |
 |---|---|
 | Cart 模块 | `backend/src/main/java/com/quickbite/modules/cart/{CartLine,CartSettlementPort}.java`；`cart/internal/{CartController,CartService,CartRepository,CartException,CartView,CartItemView,CartItemAddRequest,CartItemUpdateRequest}.java` |
-| Order 模块 | `order/{OrderDetail,OrderLine,OrderStateService}.java`；`order/internal/{OrderController,OrderService,OrderRepository,OrderException,CreateOrderRequest,PayOrderRequest,CheckoutItemView,CheckoutPreviewView,AddressOptionView,StorefrontController,StorefrontService,StorefrontRepository,StorefrontException,StoreProfileView,StoreSummaryView,StoreSearchView,MenuItemView,MenuCategoryView,StoreMenuView}.java` |
+| Order 模块 | `order/{OrderDetail,OrderLine,OrderStateService}.java`；`order/internal/{OrderController,OrderService,OrderRepository,OrderException,CreateOrderRequest,PayOrderRequest,CheckoutItemView,CheckoutPreviewView,AddressOptionView,StorefrontController,StorefrontService,StorefrontRepository,StorefrontException,StoreProfileView,StoreSummaryView,StoreSearchView,MenuItemView,MenuCategoryView,StoreMenuView}.java`；保留成员三的 `{CustomerOrderRepository,CustomerOrderService,CustomerOrderSummaryView}.java` |
 | 后端测试 | `modules/cart/internal/{CartServiceTest,CartControllerTest}.java`；`modules/order/OrderStateServiceTest.java`；`modules/order/internal/{OrderServiceTest,OrderControllerTest,StorefrontServiceTest,StorefrontControllerTest}.java`；`persistence/OrderingFlowIntegrationTest.java` |
 | API 契约 | `api/openapi/spec/{cart.yaml,order.yaml,document.yaml}`；合并产物 `api/openapi/openapi.yaml`；生成客户端 `frontend/src/shared/api/generated/**` |
-| 前端 | `frontend/src/features/ordering/*`；`frontend/src/pages/ordering/*`；`frontend/src/app/router.ts`；`frontend/src/app/App.test.ts` |
+| 前端 | `frontend/src/features/ordering/*`；`frontend/src/pages/ordering/{StoreSearchPage,StoreMenuPage,CheckoutPage,CashierPage,navigation.ts}`；`pages/home/HomePage.vue`、`pages/orders/CustomerOrdersPage.vue`、`features/customer-orders/{labels.ts,components/CustomerOrdersList.vue}` 的集成扩展；`frontend/src/app/router.ts`；保留成员三的 `frontend/src/app/App.test.ts` |

@@ -4,10 +4,10 @@ import { Button } from '@ui-sdk/vue/button'
 import { Input } from '@ui-sdk/vue/input'
 import { computed, ref, useId, watch } from 'vue'
 import { errorText } from './errors'
-import { interpolate } from './format'
 import { useOrderingLabels } from './labels'
 import type { OrderingRoute, StoreFilters } from './navigation'
 import { useStoreSearchQuery } from './queries'
+import { interpolate } from './text'
 
 const props = defineProps<StoreFilters>()
 const emit = defineEmits<{

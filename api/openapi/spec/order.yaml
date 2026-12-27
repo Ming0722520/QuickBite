@@ -108,28 +108,19 @@ paths:
           $ref: '#/components/responses/InternalError'
     get:
       tags:
-        - Orders
-      summary: 查询订单历史
+        - Customer Orders
+      summary: 获取当前顾客订单列表
       description: |
-        返回当前顾客的订单基础信息快照，按锁单时间与订单 ID 倒序排列；`status` 可筛选单一状态，
-        省略时返回全部状态。
-      operationId: listOrders
-      parameters:
-        - name: status
-          in: query
-          required: false
-          description: 可选订单状态筛选。
-          schema:
-            $ref: '#/components/schemas/OrderStatus'
+        仅返回当前登录顾客账号下的全部订单摘要，按下单时间倒序排列。
+        列表包含待付款、已付款、履约中、已送达和已取消订单，顾客无需手动输入订单 ID。
+      operationId: listCustomerOrders
       responses:
         '200':
-          description: 订单快照列表
+          description: 当前顾客订单列表
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/OrderListResponse'
-        '400':
-          $ref: '#/components/responses/BadRequest'
+                $ref: '#/components/schemas/CustomerOrderListResponse'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -570,17 +561,6 @@ components:
           properties:
             data:
               $ref: '#/components/schemas/OrderDetail'
-    OrderListResponse:
-      allOf:
-        - $ref: '#/components/schemas/SuccessMeta'
-        - type: object
-          required:
-            - data
-          properties:
-            data:
-              type: array
-              items:
-                $ref: '#/components/schemas/OrderDetail'
     CheckoutItem:
       type: object
       required:
@@ -697,7 +677,6 @@ components:
               $ref: '#/components/schemas/CheckoutPreview'
     CustomerOrderSummary:
       type: object
-      description: 顾客订单摘要视图（供 customer-orders 功能适配共享订单列表接口使用）。
       required:
         - orderId
         - storeId

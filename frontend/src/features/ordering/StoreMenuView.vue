@@ -1,55 +1,32 @@
 <script setup lang="ts">
 import type { CartItem, MenuCategory } from '@/shared/api/generated/models'
+import { formatMoney } from '@/shared/format'
 import { locale } from '@/shared/i18n'
 import { QbBadge, QbState } from '@/shared/ui'
 import { Button } from '@ui-sdk/vue/button'
 import { computed, ref, watch } from 'vue'
-import AccountBar from './AccountBar.vue'
 import CartDrawer from './CartDrawer.vue'
 import {
   useAddCartItemMutation,
   useClearCartMutation,
-  useLogoutMutation,
   useRemoveCartItemMutation,
   useUpdateCartItemMutation,
 } from './commands'
 import { errorText } from './errors'
-import { formatMoney, interpolate } from './format'
 import { useOrderingLabels } from './labels'
 import MenuItemCard from './MenuItemCard.vue'
 import type { OrderingRoute } from './navigation'
-import { useCartQuery, useSessionQuery, useStoreMenuQuery } from './queries'
-import SignInCard from './SignInCard.vue'
+import { useCartQuery, useStoreMenuQuery } from './queries'
+import { interpolate } from './text'
 
 interface MenuGroup {
   category: MenuCategory
   children: MenuCategory[]
 }
 
-const props = defineProps<{ storeId: number }>()
-const emit = defineEmits<{ navigate: [route: OrderingRoute] }>()
+const props = defineProps<{ storeId: number; signedIn: boolean; isCustomer: boolean }>()
+const emit = defineEmits<{ navigate: [route: OrderingRoute]; 'sign-in': [] }>()
 const labels = useOrderingLabels()
-
-const signInPanel = ref<HTMLElement | null>(null)
-
-const session = useSessionQuery()
-const sessionUser = computed(() => session.data.value ?? null)
-const isCustomer = computed(() => sessionUser.value?.role === 'CUSTOMER')
-const sessionPending = computed(() => session.isPending.value)
-const sessionError = computed(() => session.isError.value)
-const sessionErrorValue = computed(() => session.error.value)
-function refetchSession(): void {
-  void session.refetch()
-}
-
-const { mutateAsync: logout, isPending: loggingOut } = useLogoutMutation()
-async function switchAccount(): Promise<void> {
-  try {
-    await logout()
-  } catch {
-    // Keep the current account when logout fails; the user can retry.
-  }
-}
 
 const menuQuery = useStoreMenuQuery(() => props.storeId)
 const menu = computed(() => menuQuery.data.value ?? null)
@@ -62,11 +39,11 @@ function retryMenu(): void {
 
 const cartQuery = useCartQuery(
   () => props.storeId,
-  () => isCustomer.value,
+  () => props.isCustomer,
 )
 const cart = computed(() => cartQuery.data.value ?? null)
-const cartLoading = computed(() => isCustomer.value && cartQuery.isPending.value)
-const cartError = computed(() => isCustomer.value && cartQuery.isError.value)
+const cartLoading = computed(() => props.isCustomer && cartQuery.isPending.value)
+const cartError = computed(() => props.isCustomer && cartQuery.isError.value)
 const cartErrorValue = computed(() => cartQuery.error.value)
 function retryCart(): void {
   void cartQuery.refetch()
@@ -133,8 +110,8 @@ function isItemBusy(itemId: number, cartItem: CartItem | undefined): boolean {
 }
 
 async function handleAdd(itemId: number): Promise<void> {
-  if (!isCustomer.value) {
-    signInPanel.value?.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
+  if (!props.isCustomer) {
+    emit('sign-in')
     return
   }
   if (addingItemId.value !== null) return
@@ -210,7 +187,7 @@ watch(
 <template>
   <section class="flex flex-col gap-5">
     <div class="flex flex-wrap items-center justify-between gap-3">
-      <Button type="button" data-variant="outline" @click="emit('navigate', { name: 'home' })">
+      <Button type="button" data-variant="outline" @click="emit('navigate', { name: 'stores' })">
         {{ labels.menuBackStores }}
       </Button>
       <div class="flex flex-wrap items-center gap-2">
@@ -235,34 +212,21 @@ watch(
       </div>
     </div>
 
-    <AccountBar v-if="isCustomer" />
-
-    <div v-if="!isCustomer" ref="signInPanel" class="flex flex-col gap-3">
-      <p v-if="sessionPending" class="text-sm text-[#52675c]" role="status">
-        {{ labels.loading }}
-      </p>
+    <div v-if="!isCustomer" class="flex flex-col gap-3">
       <QbState
-        v-else-if="sessionError"
-        kind="error"
-        :title="labels.errorTitle"
-        :description="errorText(sessionErrorValue, labels)"
-        :action-label="labels.retry"
-        @action="refetchSession"
+        v-if="signedIn"
+        kind="forbidden"
+        :title="labels.customerOnlyTitle"
+        :description="labels.customerOnlyDescription"
       />
-      <div v-else-if="sessionUser" class="qb-card mx-auto max-w-md text-center">
-        <h2 class="text-lg font-semibold">{{ labels.customerOnlyTitle }}</h2>
-        <p class="mt-1 text-sm text-[#52675c]">{{ labels.customerOnlyDescription }}</p>
-        <Button
-          class="mt-4"
-          type="button"
-          data-variant="outline"
-          :disabled="loggingOut"
-          @click="switchAccount"
-        >
-          {{ labels.switchAccount }}
-        </Button>
-      </div>
-      <SignInCard v-else />
+      <QbState
+        v-else
+        kind="forbidden"
+        :title="labels.signInTitle"
+        :description="labels.signInDescription"
+        :action-label="labels.signInAction"
+        @action="emit('sign-in')"
+      />
     </div>
 
     <p v-if="menuPending" class="text-sm text-[#52675c]" role="status">{{ labels.loading }}</p>
