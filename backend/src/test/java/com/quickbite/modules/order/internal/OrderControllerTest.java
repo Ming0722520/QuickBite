@@ -1,0 +1,225 @@
+/*
+ * 测试数据：
+ * - 会话顾客固定为 user_id=7。
+ * - 订单 501 为待支付订单：门店 1 "Jade Garden"，1 份 "Kung Pao Chicken"（32.00）。
+ * - 收银台付款请求 paymentMethod=CARD；取消请求无请求体。
+ *
+ * 期望结果：
+ * - POST /api/orders 返回 201 与统一成功信封，data.status=PENDING_PAYMENT。
+ * - GET /api/orders、GET /api/orders/checkout-preview、GET /api/orders/501 均返回 200。
+ * - POST /api/orders/501/pay 与 /cancel 分别返回 PAID 与 CANCELLED 快照。
+ * - 403、409 与畸形请求分别映射为对应 HTTP 状态和错误信封。
+ *
+ * 测试过程：
+ * 1. 通过 @WebMvcTest 只加载 OrderController 与 Spring MVC 基础设施。
+ * 2. 模拟 AuthService、OrderService 与 OrderStateService。
+ * 3. 使用 MockMvc 发请求并断言状态码、信封字段及服务调用参数。
+ */
+package com.quickbite.modules.order.internal;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.quickbite.modules.auth.AuthService;
+import com.quickbite.modules.order.OrderDetail;
+import com.quickbite.modules.order.OrderLine;
+import com.quickbite.modules.order.OrderStateService;
+import com.quickbite.modules.order.OrderStatus;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.List;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+
+/**
+ * 验证顾客订单接口路由映射、统一响应信封与错误码转换。
+ */
+@WebMvcTest(OrderController.class)
+class OrderControllerTest {
+
+    private static final long CUSTOMER_ID = 7L;
+    private static final long ORDER_ID = 501L;
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @MockitoBean
+    private AuthService authService;
+
+    @MockitoBean
+    private OrderService orderService;
+
+    @MockitoBean
+    private OrderStateService orderStateService;
+
+    @BeforeEach
+    void setUpAuthentication() {
+        when(authService.requireCustomerId(any())).thenReturn(CUSTOMER_ID);
+    }
+
+    /** 锁单接口必须返回 201 与待支付订单快照。 */
+    @Test
+    void createsPendingPaymentOrderWith201() throws Exception {
+        when(orderService.createOrder(CUSTOMER_ID, new CreateOrderRequest(1L, 5L, "No peanuts")))
+                .thenReturn(order(OrderStatus.PENDING_PAYMENT, null));
+
+        mockMvc.perform(post("/api/orders")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"storeId\":1,\"addressId\":5,\"remark\":\"No peanuts\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.code").value(0))
+                .andExpect(jsonPath("$.data.orderId").value(501))
+                .andExpect(jsonPath("$.data.status").value("PENDING_PAYMENT"))
+                .andExpect(jsonPath("$.data.payable").doesNotHaveJsonPath())
+                .andExpect(jsonPath("$.data.items[0].itemName").value("Kung Pao Chicken"))
+                .andExpect(jsonPath("$.data.items[0].lineTotal").value(32.00));
+
+        verify(orderService).createOrder(CUSTOMER_ID, new CreateOrderRequest(1L, 5L, "No peanuts"));
+    }
+
+    /** 订单历史与单张订单查询必须返回统一成功信封。 */
+    @Test
+    void listsAndGetsOrders() throws Exception {
+        OrderDetail paid = order(OrderStatus.PAID, "CARD");
+        when(orderService.listOrders(CUSTOMER_ID, "PAID")).thenReturn(List.of(paid));
+        when(orderService.getOrder(CUSTOMER_ID, ORDER_ID)).thenReturn(paid);
+
+        mockMvc.perform(get("/api/orders").param("status", "PAID"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(0))
+                .andExpect(jsonPath("$.data[0].orderId").value(501))
+                .andExpect(jsonPath("$.data[0].status").value("PAID"))
+                .andExpect(jsonPath("$.data[0].storeName").value("Jade Garden"));
+
+        mockMvc.perform(get("/api/orders/501"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.paymentMethod").value("CARD"))
+                .andExpect(jsonPath("$.data.contactName").value("Taylor Xu"));
+
+        verify(orderService).listOrders(CUSTOMER_ID, "PAID");
+        verify(orderService).getOrder(CUSTOMER_ID, ORDER_ID);
+    }
+
+    /** 结算确认预览必须返回本店购物车、金额与地址选项。 */
+    @Test
+    void returnsCheckoutPreview() throws Exception {
+        CheckoutPreviewView preview = new CheckoutPreviewView(
+                1L,
+                "Jade Garden",
+                true,
+                "Shanghai",
+                "12 Tianhe Road",
+                "10:00-22:00",
+                List.of(new CheckoutItemView(
+                        11L, 1L, "Kung Pao Chicken", new BigDecimal("32.00"), 1, new BigDecimal("32.00"), true)),
+                1,
+                new BigDecimal("32.00"),
+                false,
+                List.of(new AddressOptionView(
+                        5L, "Home", "Taylor Xu", "13800001006", "Shanghai", "88 West Nanjing Road, Apt 602", true)),
+                5L);
+        when(orderService.getCheckoutPreview(CUSTOMER_ID, 1L)).thenReturn(preview);
+
+        mockMvc.perform(get("/api/orders/checkout-preview").param("storeId", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(0))
+                .andExpect(jsonPath("$.data.storeName").value("Jade Garden"))
+                .andExpect(jsonPath("$.data.totalAmount").value(32.00))
+                .andExpect(jsonPath("$.data.addresses[0].addressId").value(5))
+                .andExpect(jsonPath("$.data.defaultAddressId").value(5));
+
+        verify(orderService).getCheckoutPreview(CUSTOMER_ID, 1L);
+    }
+
+    /** 收银台付款与取消接口必须转发请求并返回新状态快照。 */
+    @Test
+    void paysAndCancelsOrder() throws Exception {
+        when(orderStateService.payOrder(CUSTOMER_ID, ORDER_ID, "CARD")).thenReturn(order(OrderStatus.PAID, "CARD"));
+        when(orderStateService.cancelOrder(CUSTOMER_ID, ORDER_ID)).thenReturn(order(OrderStatus.CANCELLED, null));
+
+        mockMvc.perform(post("/api/orders/501/pay")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"paymentMethod\":\"CARD\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(0))
+                .andExpect(jsonPath("$.data.status").value("PAID"))
+                .andExpect(jsonPath("$.data.paymentMethod").value("CARD"));
+
+        mockMvc.perform(post("/api/orders/501/cancel"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("CANCELLED"));
+
+        verify(orderStateService).payOrder(CUSTOMER_ID, ORDER_ID, "CARD");
+        verify(orderStateService).cancelOrder(CUSTOMER_ID, ORDER_ID);
+    }
+
+    /** 越权访问必须映射为 403，状态冲突映射为 409。 */
+    @Test
+    void mapsBusinessExceptionsToErrorEnvelopes() throws Exception {
+        when(orderStateService.payOrder(CUSTOMER_ID, 502L, "CARD"))
+                .thenThrow(OrderException.forbidden("Order access denied."));
+        when(orderService.createOrder(CUSTOMER_ID, new CreateOrderRequest(1L, 5L, null)))
+                .thenThrow(OrderException.conflict("Cart is empty for this store."));
+
+        mockMvc.perform(post("/api/orders/502/pay")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"paymentMethod\":\"CARD\"}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(40300))
+                .andExpect(jsonPath("$.message").value("Order access denied."));
+
+        mockMvc.perform(post("/api/orders")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"storeId\":1,\"addressId\":5}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value(40900))
+                .andExpect(jsonPath("$.message").value("Cart is empty for this store."));
+    }
+
+    /** 缺失 storeId、非法订单 ID 或畸形 JSON 必须返回 400 错误信封。 */
+    @Test
+    void mapsMalformedRequestsTo400Envelope() throws Exception {
+        mockMvc.perform(get("/api/orders/checkout-preview"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(40000));
+
+        mockMvc.perform(get("/api/orders/not-a-number"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(40000));
+
+        mockMvc.perform(post("/api/orders/501/pay")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{bad"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(40000));
+    }
+
+    private static OrderDetail order(OrderStatus status, String paymentMethod) {
+        Instant createdAt = Instant.parse("2026-12-20T04:00:00Z");
+        return new OrderDetail(
+                ORDER_ID,
+                1L,
+                "Jade Garden",
+                status,
+                "Taylor Xu",
+                "13800001006",
+                "88 West Nanjing Road, Apt 602, Shanghai",
+                "No peanuts",
+                new BigDecimal("32.00"),
+                paymentMethod,
+                paymentMethod == null ? null : createdAt.plusSeconds(60),
+                createdAt,
+                createdAt.plusSeconds(60),
+                List.of(new OrderLine(1L, "Kung Pao Chicken", new BigDecimal("32.00"), 1, new BigDecimal("32.00"))));
+    }
+}

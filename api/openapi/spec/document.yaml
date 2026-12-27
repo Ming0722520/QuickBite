@@ -1,10 +1,10 @@
 openapi: 3.0.3
 info:
-  title: QuickBite Realtime Fulfillment and SSE API
-  version: 0.5.0
+  title: QuickBite Ordering, Realtime Fulfillment and SSE API
+  version: 0.6.0
   description: |
     本文件由 `api/openapi/spec/` 下的概念分片通过 `scripts/bundle-openapi.sh`
-    合并生成，描述 QuickBite 实时履约、SSE、订单追踪与评价接口。
+    合并生成，描述 QuickBite 点餐下单与收银、实时履约、SSE、订单追踪与评价接口。
 
     普通 REST 接口统一返回 `{ "code": 0, "message": "ok", "data": ... }` 信封；
     SSE 接口直接返回 `text/event-stream`，不套 JSON 信封。OpenAPI 无法原生描述
@@ -23,6 +23,12 @@ security:
 tags:
   - name: Auth
     description: 骑手注册、登录、登出与当前登录用户资料
+  - name: Storefront
+    description: 点餐门面公开只读接口：门店/菜品搜索与门店菜单
+  - name: Cart
+    description: 顾客按门店隔离的购物车查询、加购、改量、删行与清空
+  - name: Orders
+    description: 结算确认页预览、锁单、订单历史、收银台付款与取消未付订单
   - name: Merchant Orders
     description: 商家门店订单快照、接单、出餐和门店订单 SSE
   - name: Courier

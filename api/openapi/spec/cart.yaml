@@ -1,0 +1,280 @@
+paths:
+  /api/cart:
+    get:
+      tags:
+        - Cart
+      summary: 查询当前门店购物车
+      description: |
+        返回当前登录顾客在指定门店的购物车快照。`cart_item` 不冗余 `store_id`，
+        通过 `menu_item -> menu_category.store_id` 归属过滤，实现同一顾客多门店购物车隔离。
+        需顾客会话，未登录返回 `401`。
+      operationId: getCart
+      parameters:
+        - $ref: '#/components/parameters/CartStoreIdQuery'
+      responses:
+        '200':
+          description: 指定门店的购物车快照
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CartResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      tags:
+        - Cart
+      summary: 清空当前门店购物车
+      description: 只删除当前顾客在指定门店关联的购物车行，不影响其他门店的购物车。
+      operationId: clearCart
+      parameters:
+        - $ref: '#/components/parameters/CartStoreIdQuery'
+      responses:
+        '200':
+          description: 清空后的门店购物车快照
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CartResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/cart/items:
+    post:
+      tags:
+        - Cart
+      summary: 加购菜品
+      description: |
+        菜品不存在返回 `404`，已下架返回 `409`。同一顾客重复加购同一菜品时，
+        在 `cart_item` 行锁保护下累加数量；数量与已有数量之和超过 99 时返回 `409`。
+      operationId: addCartItem
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CartItemAddRequest'
+            example:
+              itemId: 1
+              quantity: 2
+      responses:
+        '200':
+          description: 加购后所属门店的购物车快照
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CartResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/cart/items/{cartItemId}:
+    patch:
+      tags:
+        - Cart
+      summary: 修改购物车行数量
+      description: 将当前顾客拥有的一行购物车项数量设置为 1 至 99；他人或不存在返回 `404`。
+      operationId: updateCartItem
+      parameters:
+        - $ref: '#/components/parameters/CartItemId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CartItemUpdateRequest'
+            example:
+              quantity: 3
+      responses:
+        '200':
+          description: 该行所属门店的最新购物车快照
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CartResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      tags:
+        - Cart
+      summary: 删除购物车行
+      description: 删除当前顾客拥有的一行购物车项，返回该行所属门店的最新购物车快照。
+      operationId: removeCartItem
+      parameters:
+        - $ref: '#/components/parameters/CartItemId'
+      responses:
+        '200':
+          description: 该行所属门店的最新购物车快照
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CartResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+components:
+  parameters:
+    CartStoreIdQuery:
+      name: storeId
+      in: query
+      required: true
+      description: 门店 ID，购物车按该门店隔离。
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
+    CartItemId:
+      name: cartItemId
+      in: path
+      required: true
+      description: 购物车行 ID。
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
+  schemas:
+    CartItemAddRequest:
+      type: object
+      required:
+        - itemId
+        - quantity
+      properties:
+        itemId:
+          type: integer
+          format: int64
+          minimum: 1
+          description: 菜品 ID。
+        quantity:
+          type: integer
+          minimum: 1
+          maximum: 99
+          description: 本次加购数量；与已有数量累加后不得超过 99。
+    CartItemUpdateRequest:
+      type: object
+      required:
+        - quantity
+      properties:
+        quantity:
+          type: integer
+          minimum: 1
+          maximum: 99
+          description: 目标数量。
+    CartItem:
+      type: object
+      required:
+        - cartItemId
+        - itemId
+        - itemName
+        - unitPrice
+        - quantity
+        - lineTotal
+        - available
+      properties:
+        cartItemId:
+          type: integer
+          format: int64
+        itemId:
+          type: integer
+          format: int64
+        itemName:
+          type: string
+        description:
+          type: string
+          nullable: true
+        imageUrl:
+          type: string
+          nullable: true
+        unitPrice:
+          type: number
+          format: double
+          multipleOf: 0.01
+        quantity:
+          type: integer
+          minimum: 1
+          maximum: 99
+        lineTotal:
+          type: number
+          format: double
+          multipleOf: 0.01
+          description: 行小计，等于当前单价乘以数量。
+        available:
+          type: boolean
+          description: 菜品当前是否可售；为 false 时前端应阻止进入结算。
+    Cart:
+      type: object
+      required:
+        - storeId
+        - storeName
+        - storeOpen
+        - items
+        - totalQuantity
+        - subtotal
+        - hasUnavailableItems
+      properties:
+        storeId:
+          type: integer
+          format: int64
+        storeName:
+          type: string
+        storeOpen:
+          type: boolean
+          description: 门店当前是否营业。
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/CartItem'
+        totalQuantity:
+          type: integer
+          minimum: 0
+        subtotal:
+          type: number
+          format: double
+          multipleOf: 0.01
+        hasUnavailableItems:
+          type: boolean
+    CartResponse:
+      allOf:
+        - $ref: '#/components/schemas/SuccessMeta'
+        - type: object
+          required:
+            - data
+          properties:
+            data:
+              $ref: '#/components/schemas/Cart'
