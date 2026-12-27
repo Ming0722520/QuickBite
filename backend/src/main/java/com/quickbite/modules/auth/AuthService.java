@@ -28,11 +28,12 @@ public class AuthService {
     private static final int MAX_PASSWORD_LENGTH = 72;
     private static final Set<String> SUPPORTED_VEHICLE_TYPES = Set.of("BICYCLE", "EBIKE", "MOTORCYCLE");
     private static final Pattern EMAIL_PATTERN = Pattern.compile("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$");
-    private static final String INVALID_CREDENTIALS_MESSAGE = "Invalid email or password.";
+    private static final String INVALID_CREDENTIALS_MESSAGE = "Invalid phone or password.";
 
     private final AppUserRepository appUserRepository;
     private final PasswordEncoder passwordEncoder;
     private final CourierRegistrationPort courierRegistrationPort;
+    private final MerchantRegistrationPort merchantRegistrationPort;
 
     /**
      * 构造认证服务。
@@ -40,66 +41,121 @@ public class AuthService {
      * @param appUserRepository 用户账户持久化仓储
      * @param passwordEncoder BCrypt 密码编码器
      * @param courierRegistrationPort 骑手档案写入端口
+     * @param merchantRegistrationPort 商家首店与授权写入端口
      */
     public AuthService(
             AppUserRepository appUserRepository,
             PasswordEncoder passwordEncoder,
-            CourierRegistrationPort courierRegistrationPort) {
+            CourierRegistrationPort courierRegistrationPort,
+            MerchantRegistrationPort merchantRegistrationPort) {
         this.appUserRepository = appUserRepository;
         this.passwordEncoder = passwordEncoder;
         this.courierRegistrationPort = courierRegistrationPort;
+        this.merchantRegistrationPort = merchantRegistrationPort;
+    }
+
+    /**
+     * 创建顾客账户。
+     *
+     * @param email 可选联系邮箱；空白值写为 {@code null}
+     * @param rawPassword 明文密码，长度 8 至 72 个字符
+     * @param fullName 用户姓名，去除首尾空白后长度不超过 80
+     * @param phone 唯一登录手机号，必填；去除首尾空白且长度不超过 30
+     * @return 新建顾客的会话用户快照
+     */
+    @Transactional
+    public SessionUser registerCustomer(String email, String rawPassword, String fullName, String phone) {
+        AccountFields account = normalizeAccount(email, rawPassword, fullName, phone);
+        long userId = insertAccount(account, SessionRole.CUSTOMER);
+        return new SessionUser(userId, SessionRole.CUSTOMER);
     }
 
     /**
      * 在同一事务内创建骑手账户与初始骑手档案。
      *
-     * @param email 登录邮箱，去除首尾空白后不区分大小写
+     * @param email 可选联系邮箱；空白值写为 {@code null}
      * @param rawPassword 明文密码，长度 8 至 72 个字符
      * @param fullName 用户姓名，去除首尾空白后长度不超过 80
-     * @param phone 联系电话，可为空；非空时去除首尾空白且长度不超过 30
+     * @param phone 唯一登录手机号，必填；去除首尾空白且长度不超过 30
      * @param vehicleType 初始车型，仅允许 {@code BICYCLE}、{@code EBIKE}、{@code MOTORCYCLE}
      * @return 新建骑手的会话用户快照，角色固定为 {@code COURIER}
      */
     @Transactional
     public SessionUser registerCourier(
             String email, String rawPassword, String fullName, String phone, String vehicleType) {
-        String normalizedEmail = normalizeEmail(email);
-        validatePassword(rawPassword);
-        String normalizedFullName = requireBoundedText(fullName, "fullName", MAX_FULL_NAME_LENGTH);
-        String normalizedPhone = normalizeOptionalPhone(phone);
+        AccountFields account = normalizeAccount(email, rawPassword, fullName, phone);
         String normalizedVehicleType = requireVehicleType(vehicleType);
-
-        if (appUserRepository.existsByEmail(normalizedEmail)) {
-            throw AuthException.conflict("Email is already registered.");
-        }
-
-        String passwordHash = passwordEncoder.encode(rawPassword);
-        long userId;
-        try {
-            userId = appUserRepository.insert(
-                    normalizedEmail, passwordHash, normalizedFullName, normalizedPhone, SessionRole.COURIER);
-        } catch (DuplicateKeyException exception) {
-            throw AuthException.conflict("Email is already registered.");
-        }
+        long userId = insertAccount(account, SessionRole.COURIER);
         courierRegistrationPort.createCourier(userId, normalizedVehicleType, true);
         return new SessionUser(userId, SessionRole.COURIER);
     }
 
     /**
-     * 校验邮箱与密码并返回登录用户。
+     * 在同一事务内创建商家账户、首家门店与商家门店授权。
      *
-     * @param email 登录邮箱
+     * @param email 可选联系邮箱；空白值写为 {@code null}
+     * @param rawPassword 明文密码
+     * @param fullName 商家姓名
+     * @param phone 唯一登录手机号，必填
+     * @param storeName 首店名称
+     * @param storeCity 首店城市
+     * @param storeAddress 首店街道地址
+     * @param storePhone 首店联系电话
+     * @param storeOpeningHours 首店营业时间
+     * @param storeCuisineType 首店菜系，可为空
+     * @param storeDescription 首店简介，可为空
+     * @return 新建商家的会话用户快照
+     */
+    @Transactional
+    public SessionUser registerMerchant(
+            String email,
+            String rawPassword,
+            String fullName,
+            String phone,
+            String storeName,
+            String storeCity,
+            String storeAddress,
+            String storePhone,
+            String storeOpeningHours,
+            String storeCuisineType,
+            String storeDescription) {
+        AccountFields account = normalizeAccount(email, rawPassword, fullName, phone);
+        String normalizedStoreName = requireBoundedText(storeName, "storeName", 120);
+        String normalizedStoreCity = requireBoundedText(storeCity, "storeCity", 60);
+        String normalizedStoreAddress = requireBoundedText(storeAddress, "storeAddress", 255);
+        String normalizedStorePhone = requireBoundedText(storePhone, "storePhone", MAX_PHONE_LENGTH);
+        String normalizedOpeningHours = requireBoundedText(storeOpeningHours, "storeOpeningHours", 80);
+        String normalizedCuisineType = normalizeOptionalBoundedText(storeCuisineType, "storeCuisineType", 60);
+        String normalizedDescription = normalizeOptionalBoundedText(storeDescription, "storeDescription", 500);
+
+        long userId = insertAccount(account, SessionRole.MERCHANT);
+        merchantRegistrationPort.createMerchantStore(
+                userId,
+                normalizedStoreName,
+                normalizedStoreCity,
+                normalizedStoreAddress,
+                normalizedStorePhone,
+                normalizedOpeningHours,
+                normalizedCuisineType,
+                normalizedDescription);
+        return new SessionUser(userId, SessionRole.MERCHANT);
+    }
+
+    /**
+     * 校验手机号与密码并返回登录用户。
+     *
+     * @param phone 唯一登录手机号
      * @param rawPassword 明文密码
      * @return 登录成功后的会话用户快照
      */
     @Transactional(readOnly = true)
-    public SessionUser authenticate(String email, String rawPassword) {
-        String normalizedEmail = normalizeEmail(email);
+    public SessionUser authenticate(String phone, String rawPassword) {
+        String normalizedPhone = requirePhone(phone);
         if (rawPassword == null || rawPassword.isBlank()) {
             throw AuthException.badRequest("password is required.");
         }
         StoredUser user = appUserRepository
-                .findByEmail(normalizedEmail)
+                .findByPhone(normalizedPhone)
                 .orElseThrow(() -> AuthException.unauthorized(INVALID_CREDENTIALS_MESSAGE));
         if (!passwordEncoder.matches(rawPassword, user.passwordHash())) {
             throw AuthException.unauthorized(INVALID_CREDENTIALS_MESSAGE);
@@ -202,8 +258,63 @@ public class AuthService {
                 .orElseThrow(() -> AuthException.unauthorized("Session user is unavailable."));
     }
 
-    private static String normalizeEmail(String email) {
-        String normalized = requireBoundedText(email, "email", MAX_EMAIL_LENGTH).toLowerCase(Locale.ROOT);
+    /**
+     * 更新当前用户姓名与手机号；省略字段时保持原值。
+     *
+     * @param userId 当前用户 ID
+     * @param fullName 新姓名；为 {@code null} 时保持原值
+     * @param phone 新唯一手机号；为 {@code null} 时保持原值，空白字符串返回 400
+     * @return 更新后的公开用户资料
+     */
+    @Transactional
+    public AuthUser updateProfile(long userId, String fullName, String phone) {
+        if (userId <= 0) {
+            throw AuthException.unauthorized("Session user is unavailable.");
+        }
+        StoredUser current = appUserRepository
+                .findById(userId)
+                .orElseThrow(() -> AuthException.unauthorized("Session user is unavailable."));
+        String nextFullName =
+                fullName == null ? current.fullName() : requireBoundedText(fullName, "fullName", MAX_FULL_NAME_LENGTH);
+        String nextPhone = phone == null ? current.phone() : requirePhone(phone);
+        try {
+            return appUserRepository
+                    .updateProfile(userId, nextFullName, nextPhone)
+                    .map(StoredUser::toAuthUser)
+                    .orElseThrow(() -> AuthException.unauthorized("Session user is unavailable."));
+        } catch (DuplicateKeyException exception) {
+            throw AuthException.conflict("Phone number is already registered.");
+        }
+    }
+
+    private AccountFields normalizeAccount(String email, String rawPassword, String fullName, String phone) {
+        String normalizedEmail = normalizeOptionalEmail(email);
+        validatePassword(rawPassword);
+        String normalizedFullName = requireBoundedText(fullName, "fullName", MAX_FULL_NAME_LENGTH);
+        String normalizedPhone = requirePhone(phone);
+        return new AccountFields(normalizedEmail, rawPassword, normalizedFullName, normalizedPhone);
+    }
+
+    private long insertAccount(AccountFields account, SessionRole role) {
+        if (appUserRepository.existsByPhone(account.phone())) {
+            throw AuthException.conflict("Phone number is already registered.");
+        }
+        String passwordHash = passwordEncoder.encode(account.rawPassword());
+        try {
+            return appUserRepository.insert(account.email(), passwordHash, account.fullName(), account.phone(), role);
+        } catch (DuplicateKeyException exception) {
+            throw AuthException.conflict("Phone number is already registered.");
+        }
+    }
+
+    private static String normalizeOptionalEmail(String email) {
+        if (email == null || email.isBlank()) {
+            return null;
+        }
+        String normalized = email.trim().toLowerCase(Locale.ROOT);
+        if (normalized.length() > MAX_EMAIL_LENGTH) {
+            throw AuthException.badRequest("email must be at most " + MAX_EMAIL_LENGTH + " characters.");
+        }
         if (!EMAIL_PATTERN.matcher(normalized).matches()) {
             throw AuthException.badRequest("email format is invalid.");
         }
@@ -231,13 +342,24 @@ public class AuthService {
         return trimmed;
     }
 
-    private static String normalizeOptionalPhone(String phone) {
+    private static String requirePhone(String phone) {
         if (phone == null || phone.isBlank()) {
-            return null;
+            throw AuthException.badRequest("phone is required.");
         }
         String trimmed = phone.trim();
         if (trimmed.length() > MAX_PHONE_LENGTH) {
             throw AuthException.badRequest("phone must be at most " + MAX_PHONE_LENGTH + " characters.");
+        }
+        return trimmed;
+    }
+
+    private static String normalizeOptionalBoundedText(String value, String fieldName, int maxLength) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        String trimmed = value.trim();
+        if (trimmed.length() > maxLength) {
+            throw AuthException.badRequest(fieldName + " must be at most " + maxLength + " characters.");
         }
         return trimmed;
     }
@@ -252,4 +374,6 @@ public class AuthService {
         }
         return normalized;
     }
+
+    private record AccountFields(String email, String rawPassword, String fullName, String phone) {}
 }

@@ -7,7 +7,7 @@ import com.quickbite.platform.session.SessionRole;
  * 数据库认证查询返回的用户记录，包含仅用于密码校验的哈希字段。
  *
  * @param userId 用户 ID
- * @param email 登录邮箱
+ * @param email 可选联系邮箱；未填写时为 {@code null}
  * @param passwordHash BCrypt 密码哈希
  * @param fullName 用户姓名
  * @param phone 联系电话；可为 {@code null}
