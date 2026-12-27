@@ -29,7 +29,7 @@ const workspaceLinks = computed(() => {
   if (user.value.role === UserRole.COURIER) {
     return [{ label: t.value.courierWorkspace, to: '/courier', icon: Truck }]
   }
-  return []
+  return [{ label: t.value.customerOrders, to: '/orders', icon: ClipboardList }]
 })
 
 async function signOut(): Promise<void> {

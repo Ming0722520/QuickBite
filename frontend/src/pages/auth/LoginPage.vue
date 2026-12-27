@@ -21,7 +21,7 @@ function safeRedirect(value: unknown): string | null {
 function destinationForRole(user: AuthUser): string {
   if (user.role === UserRole.MERCHANT) return '/merchant/orders'
   if (user.role === UserRole.COURIER) return '/courier'
-  return '/'
+  return '/orders'
 }
 
 function handleAuthenticated(user: AuthUser): void {

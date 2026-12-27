@@ -3,11 +3,9 @@ import { UserRole, useCurrentUserQuery } from '@/features/auth'
 import { locale } from '@/shared/i18n'
 import { QbBadge } from '@/shared/ui'
 import { Button } from '@ui-sdk/vue/button'
-import { Field, FieldLabel } from '@ui-sdk/vue/field'
-import { Input } from '@ui-sdk/vue/input'
-import { ref, computed } from 'vue'
+import { computed } from 'vue'
 import { useRouter } from 'vue-router'
-import { ArrowRight, LogIn, MapPinned, Store, Truck } from '@lucide/vue'
+import { ArrowRight, ClipboardList, LogIn, MapPinned, Store, Truck } from '@lucide/vue'
 
 interface HomeLabels {
   eyebrow: string
@@ -19,10 +17,7 @@ interface HomeLabels {
   signIn: string
   customerTitle: string
   customerDescription: string
-  orderId: string
-  orderIdPlaceholder: string
-  openTracking: string
-  invalidOrder: string
+  openOrders: string
   merchantTitle: string
   merchantDescription: string
   openMerchant: string
@@ -43,12 +38,9 @@ const labels: Record<'en' | 'zh', HomeLabels> = {
     signInTitle: 'Sign in to continue',
     signInDescription: 'Use a customer, merchant or courier account to open its workbench.',
     signIn: 'Sign in',
-    customerTitle: 'Track an order',
-    customerDescription: 'Enter an order ID to see the live status and delivery route.',
-    orderId: 'Order ID',
-    orderIdPlaceholder: 'Enter your order ID',
-    openTracking: 'Track order',
-    invalidOrder: 'Enter a positive numeric order ID.',
+    customerTitle: 'My orders',
+    customerDescription: 'Browse orders placed with this account and open one for live tracking.',
+    openOrders: 'View my orders',
     merchantTitle: 'Merchant order workbench',
     merchantDescription: 'Accept paid orders, prepare food and mark them ready for pickup.',
     openMerchant: 'Open merchant workbench',
@@ -67,12 +59,9 @@ const labels: Record<'en' | 'zh', HomeLabels> = {
     signInTitle: '登录后继续',
     signInDescription: '使用顾客、商家或骑手账号进入对应工作台。',
     signIn: '去登录',
-    customerTitle: '追踪订单',
-    customerDescription: '输入订单 ID，查看实时履约状态与配送路线。',
-    orderId: '订单 ID',
-    orderIdPlaceholder: '输入订单 ID',
-    openTracking: '追踪订单',
-    invalidOrder: '请输入大于 0 的数字订单 ID。',
+    customerTitle: '我的订单',
+    customerDescription: '查看当前账号下的全部订单，并打开订单查看实时履约进度。',
+    openOrders: '查看我的订单',
     merchantTitle: '商家订单工作台',
     merchantDescription: '接单备餐、标记出餐，并查看门店实时订单。',
     openMerchant: '打开商家工作台',
@@ -87,8 +76,6 @@ const labels: Record<'en' | 'zh', HomeLabels> = {
 
 const router = useRouter()
 const userQuery = useCurrentUserQuery()
-const orderInput = ref('')
-const orderError = ref('')
 
 const text = computed(() => labels[locale.value])
 const user = computed(() => userQuery.data.value ?? null)
@@ -111,14 +98,8 @@ function openCourierWorkspace(): void {
   void router.push('/courier')
 }
 
-function openTracking(): void {
-  const orderId = Number(orderInput.value)
-  if (!Number.isInteger(orderId) || orderId <= 0) {
-    orderError.value = text.value.invalidOrder
-    return
-  }
-  orderError.value = ''
-  void router.push(`/orders/${orderId}`)
+function openOrders(): void {
+  void router.push('/orders')
 }
 </script>
 
@@ -168,24 +149,15 @@ function openTracking(): void {
           <h2>{{ text.customerTitle }}</h2>
           <p>{{ text.customerDescription }}</p>
         </div>
-        <form class="qb-form-stack" @submit.prevent="openTracking">
-          <Field name="home-order-id" :invalid="orderError ? true : undefined">
-            <FieldLabel>{{ text.orderId }}</FieldLabel>
-            <Input
-              v-model:value="orderInput"
-              type="number"
-              min="1"
-              step="1"
-              inputmode="numeric"
-              :placeholder="text.orderIdPlaceholder"
-            />
-            <p v-if="orderError" class="qb-field-error" role="alert">{{ orderError }}</p>
-          </Field>
-          <Button type="submit" class="qb-button qb-button--primary" data-variant="solid">
-            <MapPinned :size="16" aria-hidden="true" />
-            <span>{{ text.openTracking }}</span>
-          </Button>
-        </form>
+        <Button
+          type="button"
+          class="qb-button qb-button--primary"
+          data-variant="solid"
+          @click="openOrders"
+        >
+          <ClipboardList :size="16" aria-hidden="true" />
+          <span>{{ text.openOrders }}</span>
+        </Button>
       </article>
 
       <article v-if="user.role === 'MERCHANT'" class="qb-card qb-home-card">

@@ -5,6 +5,7 @@ export interface MessageTexts {
   workspace: string
   navigation: string
   home: string
+  customerOrders: string
   merchantOrders: string
   courierWorkspace: string
   signIn: string
@@ -38,6 +39,7 @@ export const messages: MessageDictionary = {
     workspace: 'Operations',
     navigation: 'Primary navigation',
     home: 'Home',
+    customerOrders: 'My orders',
     merchantOrders: 'Merchant orders',
     courierWorkspace: 'Courier',
     signIn: 'Sign in',
@@ -67,6 +69,7 @@ export const messages: MessageDictionary = {
     workspace: '运营工作台',
     navigation: '主导航',
     home: '首页',
+    customerOrders: '我的订单',
     merchantOrders: '商家订单',
     courierWorkspace: '骑手工作台',
     signIn: '登录',
