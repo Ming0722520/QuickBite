@@ -17,10 +17,11 @@ import type { VehicleType } from './vehicleType.ts'
 
 export interface RegisterRequest {
   /**
-   * 登录邮箱；服务端去除首尾空白并转为小写，重复返回 409。
+   * 可选联系邮箱；空白值写为 null，不参与登录和唯一性校验。
    * @maxLength 120
+   * @nullable
    */
-  email: string
+  email?: string | null
   /**
    * 明文密码，服务端使用 BCrypt 存储哈希。
    * @minLength 8
@@ -33,11 +34,54 @@ export interface RegisterRequest {
    */
   fullName: string
   /**
-   * 联系电话，可省略或传空字符串；空值写入 NULL。
+   * 必填的唯一登录手机号；重复返回 409。
+   * @minLength 1
    * @maxLength 30
+   */
+  phone: string
+  role: UserRole
+  /** 初始车型；仅 `COURIER` 注册时必填。 */
+  vehicleType?: VehicleType
+  /**
+   * 首店名称；仅 `MERCHANT` 注册时必填。
+   * @minLength 1
+   * @maxLength 120
+   */
+  storeName?: string
+  /**
+   * 首店所在城市；仅 `MERCHANT` 注册时必填。
+   * @minLength 1
+   * @maxLength 60
+   */
+  storeCity?: string
+  /**
+   * 首店街道地址；仅 `MERCHANT` 注册时必填。
+   * @minLength 1
+   * @maxLength 255
+   */
+  storeAddress?: string
+  /**
+   * 首店联系电话；仅 `MERCHANT` 注册时必填。
+   * @minLength 1
+   * @maxLength 30
+   */
+  storePhone?: string
+  /**
+   * 首店营业时间；仅 `MERCHANT` 注册时必填。
+   * @minLength 1
+   * @maxLength 80
+   */
+  storeOpeningHours?: string
+  /**
+   * 首店菜系，可省略。
+   * @maxLength 60
    * @nullable
    */
-  phone?: string | null
-  role: UserRole
-  vehicleType: VehicleType
+  storeCuisineType?: string | null
+  /**
+   * 首店简介，可省略。
+   * @maxLength 500
+   * @nullable
+   */
+  storeDescription?: string | null
 }
