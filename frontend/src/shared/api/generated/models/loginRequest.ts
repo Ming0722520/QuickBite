@@ -14,8 +14,12 @@
  */
 
 export interface LoginRequest {
-  /** @maxLength 120 */
-  email: string
+  /**
+   * 唯一登录手机号。
+   * @minLength 1
+   * @maxLength 30
+   */
+  phone: string
   /**
    * @minLength 1
    * @maxLength 72

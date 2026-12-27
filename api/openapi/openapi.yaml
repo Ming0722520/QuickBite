@@ -37,25 +37,51 @@ paths:
     post:
       tags:
         - Auth
-      summary: 注册骑手账户并建立登录会话
+      summary: 注册三角色账户并建立登录会话
       description: |
-        在同一事务内写入 `app_user` 与初始 `courier` 档案，成功后直接绑定 `HttpSession`。
-        当前版本仅支持 `role=COURIER`，且必须提供初始 `vehicleType`；其他角色返回 `400`。
-        邮箱重复返回 `409`。
-      operationId: registerCourier
+        支持 `CUSTOMER`、`MERCHANT`、`COURIER` 三种角色自助注册，成功后直接绑定 `HttpSession`。
+        顾客只写 `app_user`；骑手同事务初始化 `courier`，且必须提供 `vehicleType`；
+        商家同事务创建首店与 `merchant_store` 授权，且必须提供首店必填字段。
+        手机号是必填的唯一登录标识；缺少角色专属字段或角色非法返回 `400`，
+        手机号重复返回 `409`。邮箱可选且不参与登录。
+      operationId: registerAccount
       requestBody:
         required: true
         content:
           application/json:
             schema:
               $ref: '#/components/schemas/RegisterRequest'
-            example:
-              email: new.rider@quickbite.test
-              password: secret1234
-              fullName: Drew Chen
-              phone: '13800001003'
-              role: COURIER
-              vehicleType: EBIKE
+            examples:
+              customer:
+                summary: 顾客注册
+                value:
+                  password: secret1234
+                  fullName: Alex Customer
+                  phone: '13800002002'
+                  role: CUSTOMER
+              courier:
+                summary: 骑手注册
+                value:
+                  email: new.rider@quickbite.test
+                  password: secret1234
+                  fullName: Drew Chen
+                  phone: '13800001003'
+                  role: COURIER
+                  vehicleType: EBIKE
+              merchant:
+                summary: 商家注册并创建首店
+                value:
+                  password: secret1234
+                  fullName: Merchant Owner
+                  phone: '13800002003'
+                  role: MERCHANT
+                  storeName: Test Kitchen
+                  storeCity: Shanghai
+                  storeAddress: 100 Test Road
+                  storePhone: 021-55502000
+                  storeOpeningHours: 09:00-21:00
+                  storeCuisineType: Chinese
+                  storeDescription: Neighborhood kitchen
       responses:
         '201':
           description: 注册成功后的当前用户公开资料
@@ -73,9 +99,9 @@ paths:
     post:
       tags:
         - Auth
-      summary: 邮箱密码登录
+      summary: 手机号密码登录
       description: |
-        使用 BCrypt 校验邮箱与密码，成功后重建 `HttpSession` 并写入当前用户快照。
+        使用 BCrypt 校验手机号与密码，成功后重建 `HttpSession` 并写入当前用户快照。
         凭证错误统一返回 `401`。
       operationId: login
       requestBody:
@@ -85,7 +111,7 @@ paths:
             schema:
               $ref: '#/components/schemas/LoginRequest'
             example:
-              email: courier@quickbite.test
+              phone: '13800001003'
               password: demo1234
       responses:
         '200':
@@ -132,6 +158,36 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AuthUserResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    patch:
+      tags:
+        - Auth
+      summary: 更新当前登录用户资料
+      description: |
+        部分更新当前 Session 用户的姓名和唯一登录手机号。字段省略时保持原值；
+        手机号必须非空且不能与其他账户重复。
+      operationId: updateCurrentUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuthProfileUpdateRequest'
+            example:
+              fullName: Drew Chen
+              phone: '13800001003'
+      responses:
+        '200':
+          description: 更新后的当前用户公开资料
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthUserResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '500':
@@ -693,17 +749,17 @@ components:
     RegisterRequest:
       type: object
       required:
-        - email
         - password
         - fullName
+        - phone
         - role
-        - vehicleType
       properties:
         email:
           type: string
           format: email
           maxLength: 120
-          description: 登录邮箱；服务端去除首尾空白并转为小写，重复返回 409。
+          nullable: true
+          description: 可选联系邮箱；空白值写为 null，不参与登录和唯一性校验。
         password:
           type: string
           minLength: 8
@@ -715,23 +771,75 @@ components:
           maxLength: 80
         phone:
           type: string
+          minLength: 1
           maxLength: 30
-          nullable: true
-          description: 联系电话，可省略或传空字符串；空值写入 NULL。
+          description: 必填的唯一登录手机号；重复返回 409。
         role:
           $ref: '#/components/schemas/UserRole'
         vehicleType:
-          $ref: '#/components/schemas/VehicleType'
+          allOf:
+            - $ref: '#/components/schemas/VehicleType'
+          description: 初始车型；仅 `COURIER` 注册时必填。
+        storeName:
+          type: string
+          minLength: 1
+          maxLength: 120
+          description: 首店名称；仅 `MERCHANT` 注册时必填。
+        storeCity:
+          type: string
+          minLength: 1
+          maxLength: 60
+          description: 首店所在城市；仅 `MERCHANT` 注册时必填。
+        storeAddress:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: 首店街道地址；仅 `MERCHANT` 注册时必填。
+        storePhone:
+          type: string
+          minLength: 1
+          maxLength: 30
+          description: 首店联系电话；仅 `MERCHANT` 注册时必填。
+        storeOpeningHours:
+          type: string
+          minLength: 1
+          maxLength: 80
+          description: 首店营业时间；仅 `MERCHANT` 注册时必填。
+        storeCuisineType:
+          type: string
+          maxLength: 60
+          nullable: true
+          description: 首店菜系，可省略。
+        storeDescription:
+          type: string
+          maxLength: 500
+          nullable: true
+          description: 首店简介，可省略。
+    AuthProfileUpdateRequest:
+      type: object
+      description: 当前用户资料部分更新；两个字段均可省略。
+      properties:
+        fullName:
+          type: string
+          minLength: 1
+          maxLength: 80
+          description: 新姓名；省略时保持原值。
+        phone:
+          type: string
+          maxLength: 30
+          nullable: true
+          description: 新唯一登录手机号；省略或 `null` 时保持原值，空字符串返回 400。
     LoginRequest:
       type: object
       required:
-        - email
+        - phone
         - password
       properties:
-        email:
+        phone:
           type: string
-          format: email
-          maxLength: 120
+          minLength: 1
+          maxLength: 30
+          description: 唯一登录手机号。
         password:
           type: string
           minLength: 1
@@ -740,8 +848,8 @@ components:
       type: object
       required:
         - userId
-        - email
         - fullName
+        - phone
         - role
       properties:
         userId:
@@ -750,12 +858,13 @@ components:
         email:
           type: string
           format: email
+          nullable: true
+          description: 可选联系邮箱，未填写时为 null。
         fullName:
           type: string
         phone:
           type: string
-          nullable: true
-          description: 未填写联系电话时为 null。
+          description: 唯一登录手机号。
         role:
           $ref: '#/components/schemas/UserRole'
     AuthUserResponse:

@@ -26,20 +26,20 @@ public class AppUserRepository {
     }
 
     /**
-     * 按登录邮箱查询用户及其密码哈希。
+     * 按唯一登录手机号查询用户及其密码哈希。
      *
-     * @param email 规范化后的登录邮箱
-     * @return 用户认证记录；邮箱不存在时为空
+     * @param phone 规范化后的登录手机号
+     * @return 用户认证记录；手机号不存在时为空
      */
-    public Optional<StoredUser> findByEmail(String email) {
+    public Optional<StoredUser> findByPhone(String phone) {
         return jdbcClient
                 .sql(
                         """
                         SELECT user_id, email, password_hash, full_name, phone, role
                           FROM app_user
-                         WHERE email = :email
+                         WHERE phone = :phone
                         """)
-                .param("email", email)
+                .param("phone", phone)
                 .query((resultSet, rowNumber) -> mapStoredUser(resultSet))
                 .optional();
     }
@@ -64,15 +64,15 @@ public class AppUserRepository {
     }
 
     /**
-     * 判断邮箱是否已被注册。
+     * 判断手机号是否已被注册。
      *
-     * @param email 规范化后的登录邮箱
+     * @param phone 规范化后的登录手机号
      * @return 已存在返回 {@code true}
      */
-    public boolean existsByEmail(String email) {
+    public boolean existsByPhone(String phone) {
         Integer count = jdbcClient
-                .sql("SELECT COUNT(*) FROM app_user WHERE email = :email")
-                .param("email", email)
+                .sql("SELECT COUNT(*) FROM app_user WHERE phone = :phone")
+                .param("phone", phone)
                 .query(Integer.class)
                 .single();
         return count != null && count > 0;
@@ -81,7 +81,7 @@ public class AppUserRepository {
     /**
      * 写入新用户并返回数据库生成的主键。
      *
-     * @param email 登录邮箱
+     * @param email 可选联系邮箱；未填写时为 {@code null}
      * @param passwordHash BCrypt 密码哈希
      * @param fullName 用户姓名
      * @param phone 联系电话；未填写时为 {@code null}
@@ -109,6 +109,34 @@ public class AppUserRepository {
         }
         Number generatedId = Objects.requireNonNull(keyHolder.getKey(), "app_user user_id was not generated.");
         return generatedId.longValue();
+    }
+
+    /**
+     * 更新用户姓名与联系电话并刷新 {@code updated_at}。
+     *
+     * @param userId 用户 ID
+     * @param fullName 新姓名
+     * @param phone 新联系电话；可为 {@code null}
+     * @return 更新后的用户认证记录；用户不存在时为空
+     */
+    public Optional<StoredUser> updateProfile(long userId, String fullName, String phone) {
+        int updated = jdbcClient
+                .sql(
+                        """
+                        UPDATE app_user
+                           SET full_name = :fullName,
+                               phone = :phone,
+                               updated_at = NOW()
+                         WHERE user_id = :userId
+                        """)
+                .param("userId", userId)
+                .param("fullName", fullName)
+                .param("phone", phone)
+                .update();
+        if (updated != 1) {
+            return Optional.empty();
+        }
+        return findById(userId);
     }
 
     /**

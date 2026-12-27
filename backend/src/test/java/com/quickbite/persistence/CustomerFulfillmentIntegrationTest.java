@@ -14,7 +14,7 @@
  * - 共运行 2 个测试，期望 2 个通过；测试事务结束时回滚，不污染种子数据库。
  *
  * 测试过程：
- * 1. 启动 Spring Boot，由 Flyway 在全新 MySQL 8.4 库执行 V1-V4 种子迁移。
+ * 1. 启动 Spring Boot，由 Flyway 在全新 MySQL 8.4 库执行 V1-V5 种子迁移。
  * 2. 调用 OrderTrackingService 读取带位置信息的追踪快照并断言时间戳与评价资格。
  * 3. 调用 ReviewService 写入评价与图片，再读取追踪快照确认评价状态更新。
  */

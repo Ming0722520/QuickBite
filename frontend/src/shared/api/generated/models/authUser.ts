@@ -16,12 +16,13 @@ import type { UserRole } from './userRole.ts'
 
 export interface AuthUser {
   userId: number
-  email: string
-  fullName: string
   /**
-   * 未填写联系电话时为 null。
+   * 可选联系邮箱，未填写时为 null。
    * @nullable
    */
-  phone?: string | null
+  email?: string | null
+  fullName: string
+  /** 唯一登录手机号。 */
+  phone: string
   role: UserRole
 }

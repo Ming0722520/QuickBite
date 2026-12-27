@@ -13,6 +13,7 @@
  * OpenAPI spec version: 0.5.0
  */
 
+export * from './authProfileUpdateRequest.ts'
 export * from './authUser.ts'
 export * from './authUserResponse.ts'
 export * from './badRequestResponse.ts'
