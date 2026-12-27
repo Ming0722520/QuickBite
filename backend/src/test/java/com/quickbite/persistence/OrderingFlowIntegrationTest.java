@@ -208,7 +208,8 @@ class OrderingFlowIntegrationTest {
                 .findFirst()
                 .orElseThrow();
         assertEquals(OrderStatus.PAID, historyItem.status());
-        assertEquals(2L, historyItem.itemCount());
+        // CustomerOrderSummaryView.itemCount sums quantity: 2 x Herb Chicken Rice + 1 x Jasmine Iced Tea.
+        assertEquals(3L, historyItem.itemCount());
         assertTrue(customerOrderService.listOrders(CUSTOMER_ID).stream()
                 .anyMatch(order -> order.orderId() == locked.orderId() && order.status() == OrderStatus.PAID));
     }
