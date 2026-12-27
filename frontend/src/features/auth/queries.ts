@@ -1,7 +1,7 @@
 import { ApiRequestError } from '@/shared/api/request'
 import type { AuthUser, LoginRequest, RegisterRequest } from '@/shared/api/generated/models'
 import { useQuery, type QueryClient } from '@tanstack/vue-query'
-import { fetchCurrentUser, loginAccount, logoutAccount, registerCourierAccount } from './api'
+import { fetchCurrentUser, loginAccount, logoutAccount, registerAccountRequest } from './api'
 
 export const authQueryKeys = {
   current: ['auth', 'current'] as const,
@@ -35,11 +35,11 @@ export async function signInWithPassword(
   return user
 }
 
-export async function registerCourierAndSignIn(
+export async function registerAccountAndSignIn(
   queryClient: QueryClient,
   request: RegisterRequest,
 ): Promise<AuthUser> {
-  const user = await registerCourierAccount(request)
+  const user = await registerAccountRequest(request)
   queryClient.setQueryData(authQueryKeys.current, user)
   return user
 }

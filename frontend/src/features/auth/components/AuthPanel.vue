@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ApiRequestError } from '@/shared/api/request'
-import type { AuthUser } from '@/shared/api/generated/models'
+import type { AuthUser, RegisterRequest } from '@/shared/api/generated/models'
 import { UserRole } from '@/shared/api/generated/models/userRole'
 import { VehicleType } from '@/shared/api/generated/models/vehicleType'
 import { locale } from '@/shared/i18n'
@@ -25,7 +25,7 @@ import { useQueryClient } from '@tanstack/vue-query'
 import { Check, ChevronDown, Eye, LoaderCircle, LockKeyhole } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { authLabels } from '../labels'
-import { registerCourierAndSignIn, signInWithPassword } from '../queries'
+import { registerAccountAndSignIn, signInWithPassword } from '../queries'
 
 type AuthMode = 'login' | 'register'
 
@@ -38,11 +38,19 @@ const labels = computed(() => authLabels[locale.value])
 const queryClient = useQueryClient()
 const mode = ref<AuthMode>(props.initialMode)
 
+const phone = ref('')
 const email = ref('')
 const password = ref('')
 const fullName = ref('')
-const phone = ref('')
+const role = ref<UserRole>(UserRole.CUSTOMER)
 const vehicleType = ref<VehicleType>(VehicleType.EBIKE)
+const storeName = ref('')
+const storeCity = ref('')
+const storeAddress = ref('')
+const storePhone = ref('')
+const storeOpeningHours = ref('')
+const storeCuisineType = ref('')
+const storeDescription = ref('')
 
 const pending = ref(false)
 const errorMessage = ref('')
@@ -53,6 +61,15 @@ const vehicleItems = computed(() => [
   { value: VehicleType.EBIKE, label: labels.value.vehicleEbike },
   { value: VehicleType.MOTORCYCLE, label: labels.value.vehicleMotorcycle },
 ])
+
+const roleItems = computed<Array<{ value: UserRole; label: string }>>(() => [
+  { value: UserRole.CUSTOMER, label: labels.value.roleCustomer },
+  { value: UserRole.MERCHANT, label: labels.value.roleMerchant },
+  { value: UserRole.COURIER, label: labels.value.roleCourier },
+])
+
+const isMerchant = computed(() => role.value === UserRole.MERCHANT)
+const isCourier = computed(() => role.value === UserRole.COURIER)
 
 function resetFeedback(): void {
   errorMessage.value = ''
@@ -65,7 +82,7 @@ async function submitLogin(): Promise<void> {
   pending.value = true
   try {
     const user = await signInWithPassword(queryClient, {
-      email: email.value.trim(),
+      phone: phone.value.trim(),
       password: password.value,
     })
     emit('authenticated', user)
@@ -80,19 +97,36 @@ async function submitLogin(): Promise<void> {
   }
 }
 
+function buildRegistrationRequest(): RegisterRequest {
+  const request: RegisterRequest = {
+    email: email.value.trim() || null,
+    password: password.value,
+    fullName: fullName.value.trim(),
+    phone: phone.value.trim(),
+    role: role.value,
+  }
+
+  if (isCourier.value) {
+    request.vehicleType = vehicleType.value
+  }
+  if (isMerchant.value) {
+    request.storeName = storeName.value.trim()
+    request.storeCity = storeCity.value.trim()
+    request.storeAddress = storeAddress.value.trim()
+    request.storePhone = storePhone.value.trim()
+    request.storeOpeningHours = storeOpeningHours.value.trim()
+    request.storeCuisineType = storeCuisineType.value.trim() || null
+    request.storeDescription = storeDescription.value.trim() || null
+  }
+  return request
+}
+
 async function submitRegistration(): Promise<void> {
   if (pending.value) return
   resetFeedback()
   pending.value = true
   try {
-    const user = await registerCourierAndSignIn(queryClient, {
-      email: email.value.trim(),
-      password: password.value,
-      fullName: fullName.value.trim(),
-      phone: phone.value.trim() || null,
-      role: UserRole.COURIER,
-      vehicleType: vehicleType.value,
-    })
+    const user = await registerAccountAndSignIn(queryClient, buildRegistrationRequest())
     successMessage.value = labels.value.registrationSuccess
     emit('authenticated', user)
   } catch (error) {
@@ -104,6 +138,11 @@ async function submitRegistration(): Promise<void> {
   } finally {
     pending.value = false
   }
+}
+
+function selectRole(nextRole: UserRole): void {
+  role.value = nextRole
+  resetFeedback()
 }
 
 function handleModeChange(next: AuthMode | null): void {
@@ -132,15 +171,19 @@ function handleModeChange(next: AuthMode | null): void {
 
         <TabsPanel value="login" class="qb-auth-panel__panel">
           <form class="qb-form-stack" @submit.prevent="submitLogin">
-            <Field name="login-email">
-              <FieldLabel>{{ labels.email }}</FieldLabel>
+            <Field name="login-phone">
+              <FieldLabel>{{ labels.phone }}</FieldLabel>
               <Input
-                v-model:value="email"
-                type="email"
-                autocomplete="email"
-                :placeholder="labels.emailPlaceholder"
+                v-model:value="phone"
+                name="login-phone"
+                type="tel"
+                inputmode="tel"
+                autocomplete="tel"
+                :placeholder="labels.phonePlaceholder"
+                maxlength="30"
                 required
               />
+              <FieldDescription>{{ labels.phoneIdentityHint }}</FieldDescription>
             </Field>
 
             <Field name="login-password">
@@ -181,12 +224,29 @@ function handleModeChange(next: AuthMode | null): void {
         </TabsPanel>
 
         <TabsPanel value="register" class="qb-auth-panel__panel">
-          <p class="qb-note">{{ labels.courierOnlyNote }}</p>
           <form class="qb-form-stack" @submit.prevent="submitRegistration">
+            <Field name="register-role">
+              <FieldLabel>{{ labels.role }}</FieldLabel>
+              <div class="qb-role-picker" role="group" :aria-label="labels.role">
+                <Button
+                  v-for="item in roleItems"
+                  :key="item.value"
+                  type="button"
+                  class="qb-role-option"
+                  :data-variant="role === item.value ? 'solid' : 'outline'"
+                  :aria-pressed="role === item.value"
+                  @click="selectRole(item.value)"
+                >
+                  {{ item.label }}
+                </Button>
+              </div>
+            </Field>
+
             <Field name="register-name">
               <FieldLabel>{{ labels.fullName }}</FieldLabel>
               <Input
                 v-model:value="fullName"
+                name="register-full-name"
                 autocomplete="name"
                 :placeholder="labels.namePlaceholder"
                 maxlength="80"
@@ -194,33 +254,37 @@ function handleModeChange(next: AuthMode | null): void {
               />
             </Field>
 
+            <Field name="register-phone">
+              <FieldLabel>{{ labels.phone }}</FieldLabel>
+              <Input
+                v-model:value="phone"
+                name="register-phone"
+                type="tel"
+                inputmode="tel"
+                autocomplete="tel"
+                :placeholder="labels.phonePlaceholder"
+                maxlength="30"
+                required
+              />
+              <FieldDescription>{{ labels.phoneIdentityHint }}</FieldDescription>
+            </Field>
+
             <Field name="register-email">
-              <FieldLabel>{{ labels.email }}</FieldLabel>
+              <FieldLabel>
+                {{ labels.email }}
+                <span class="qb-field-hint">{{ labels.optional }}</span>
+              </FieldLabel>
               <Input
                 v-model:value="email"
+                name="register-email"
                 type="email"
                 autocomplete="email"
                 :placeholder="labels.emailPlaceholder"
                 maxlength="120"
-                required
               />
             </Field>
 
-            <Field name="register-phone">
-              <FieldLabel>
-                {{ labels.phone }}
-                <span class="qb-field-hint">{{ labels.phoneOptional }}</span>
-              </FieldLabel>
-              <Input
-                v-model:value="phone"
-                type="tel"
-                autocomplete="tel"
-                :placeholder="labels.phonePlaceholder"
-                maxlength="30"
-              />
-            </Field>
-
-            <Field name="register-vehicle">
+            <Field v-if="isCourier" name="register-vehicle">
               <FieldLabel>{{ labels.vehicle }}</FieldLabel>
               <Select v-model:value="vehicleType" :items="vehicleItems">
                 <SelectTrigger class="qb-select-trigger">
@@ -241,6 +305,75 @@ function handleModeChange(next: AuthMode | null): void {
                 </SelectContent>
               </Select>
             </Field>
+
+            <div v-if="isMerchant" class="qb-store-fields">
+              <p class="qb-form-section-title">{{ labels.storeDetails }}</p>
+              <Field name="store-name">
+                <FieldLabel>{{ labels.storeName }}</FieldLabel>
+                <Input v-model:value="storeName" name="store-name" maxlength="120" required />
+              </Field>
+              <Field name="store-city">
+                <FieldLabel>{{ labels.storeCity }}</FieldLabel>
+                <Input
+                  v-model:value="storeCity"
+                  name="store-city"
+                  autocomplete="address-level2"
+                  maxlength="60"
+                  required
+                />
+              </Field>
+              <Field name="store-address" class="qb-store-field--wide">
+                <FieldLabel>{{ labels.storeAddress }}</FieldLabel>
+                <Input
+                  v-model:value="storeAddress"
+                  name="store-address"
+                  autocomplete="street-address"
+                  maxlength="255"
+                  required
+                />
+              </Field>
+              <Field name="store-phone">
+                <FieldLabel>{{ labels.storePhone }}</FieldLabel>
+                <Input
+                  v-model:value="storePhone"
+                  name="store-phone"
+                  type="tel"
+                  inputmode="tel"
+                  autocomplete="tel"
+                  maxlength="30"
+                  required
+                />
+              </Field>
+              <Field name="store-opening-hours">
+                <FieldLabel>{{ labels.storeOpeningHours }}</FieldLabel>
+                <Input
+                  v-model:value="storeOpeningHours"
+                  name="store-opening-hours"
+                  maxlength="80"
+                  required
+                />
+              </Field>
+              <Field name="store-cuisine-type">
+                <FieldLabel>
+                  {{ labels.storeCuisineType }}
+                  <span class="qb-field-hint">{{ labels.optional }}</span>
+                </FieldLabel>
+                <Input v-model:value="storeCuisineType" name="store-cuisine-type" maxlength="60" />
+              </Field>
+              <Field name="store-description" class="qb-store-field--wide">
+                <FieldLabel>
+                  {{ labels.storeDescription }}
+                  <span class="qb-field-hint">{{ labels.optional }}</span>
+                </FieldLabel>
+                <textarea
+                  v-model="storeDescription"
+                  name="store-description"
+                  class="qb-textarea"
+                  rows="3"
+                  maxlength="500"
+                />
+              </Field>
+            </div>
 
             <Field name="register-password">
               <FieldLabel>{{ labels.password }}</FieldLabel>
@@ -272,7 +405,7 @@ function handleModeChange(next: AuthMode | null): void {
                 class="animate-spin motion-reduce:animate-none"
                 aria-hidden="true"
               />
-              <span>{{ pending ? labels.creatingAccount : labels.createCourierAccount }}</span>
+              <span>{{ pending ? labels.creatingAccount : labels.createAccount }}</span>
             </Button>
           </form>
         </TabsPanel>
@@ -283,7 +416,7 @@ function handleModeChange(next: AuthMode | null): void {
 
 <style scoped>
 .qb-auth-panel {
-  width: min(100%, 34rem);
+  width: min(100%, 38rem);
   margin-inline: auto;
 }
 
@@ -293,5 +426,59 @@ function handleModeChange(next: AuthMode | null): void {
 
 .qb-auth-panel__panel {
   padding-top: 1.25rem;
+}
+
+.qb-role-picker {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.4rem;
+}
+
+.qb-role-option {
+  width: 100%;
+  min-width: 0;
+}
+
+.qb-store-fields {
+  display: grid;
+  gap: 1rem;
+}
+
+.qb-form-section-title {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: #26352f;
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
+.qb-store-field--wide {
+  grid-column: 1 / -1;
+}
+
+.qb-textarea {
+  width: 100%;
+  min-height: 5rem;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid #b9c9c0;
+  border-radius: var(--ui-radius);
+  background: #ffffff;
+  color: inherit;
+  font: inherit;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.qb-textarea:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--ui-primary) 35%, transparent);
+  outline-offset: 1px;
+  border-color: var(--ui-primary);
+}
+
+@media (min-width: 640px) {
+  .qb-store-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 </style>

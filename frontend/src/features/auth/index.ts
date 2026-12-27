@@ -4,7 +4,7 @@ export type { AuthUser } from '@/shared/api/generated/models'
 export { UserRole } from '@/shared/api/generated/models/userRole'
 export {
   authQueryKeys,
-  registerCourierAndSignIn,
+  registerAccountAndSignIn,
   signInWithPassword,
   signOutCurrentUser,
   useCurrentUserQuery,

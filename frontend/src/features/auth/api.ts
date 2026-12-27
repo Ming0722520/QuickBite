@@ -3,7 +3,7 @@ import {
   getCurrentUser,
   login,
   logout,
-  registerCourier,
+  registerAccount,
 } from '@/shared/api/generated/endpoints/auth/auth'
 
 export async function fetchCurrentUser(signal?: AbortSignal): Promise<AuthUser> {
@@ -16,8 +16,8 @@ export async function loginAccount(request: LoginRequest): Promise<AuthUser> {
   return response.data
 }
 
-export async function registerCourierAccount(request: RegisterRequest): Promise<AuthUser> {
-  const response = await registerCourier(request)
+export async function registerAccountRequest(request: RegisterRequest): Promise<AuthUser> {
+  const response = await registerAccount(request)
   return response.data
 }
 
