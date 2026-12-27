@@ -74,8 +74,7 @@ class OrderControllerTest {
     /** 未登录访问订单列表必须返回 401 错误信封且不触碰订单服务。 */
     @Test
     void mapsAuthenticationFailureTo401Envelope() throws Exception {
-        when(authService.requireCustomerId(any()))
-                .thenThrow(AuthException.unauthorized("Login is required."));
+        when(authService.requireCustomerId(any())).thenThrow(AuthException.unauthorized("Login is required."));
 
         mockMvc.perform(get("/api/orders"))
                 .andExpect(status().isUnauthorized())
