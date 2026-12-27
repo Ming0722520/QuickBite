@@ -29,6 +29,8 @@ tags:
     description: 骑手资料、听单状态、待抢配送池、抢单取送和骑手 SSE
   - name: Customer Tracking
     description: 顾客订单履约快照与订单 SSE
+  - name: Customer Orders
+    description: 当前顾客的订单列表
   - name: Reviews
     description: 送达后的订单评价与多图晒图
 components:
