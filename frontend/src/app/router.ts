@@ -1,4 +1,3 @@
-import HealthCheckView from '@/app/HealthCheckView.vue'
 import AppShell from '@/shell/AppShell.vue'
 import { createRouter, createWebHistory, type Router, type RouterHistory } from 'vue-router'
 
@@ -9,7 +8,38 @@ export function createAppRouter(history?: RouterHistory): Router {
       {
         path: '/',
         component: AppShell,
-        children: [{ path: '', name: 'home', component: HealthCheckView }],
+        children: [
+          {
+            path: '',
+            name: 'home',
+            component: () => import('@/pages/home/HomePage.vue'),
+          },
+          {
+            path: 'login',
+            name: 'login',
+            component: () => import('@/pages/auth/LoginPage.vue'),
+          },
+          {
+            path: 'merchant/orders',
+            name: 'merchant-orders',
+            component: () => import('@/pages/merchant/MerchantOrdersPage.vue'),
+          },
+          {
+            path: 'courier',
+            name: 'courier',
+            component: () => import('@/pages/courier/CourierPage.vue'),
+          },
+          {
+            path: 'orders/:id',
+            name: 'order-tracking',
+            component: () => import('@/pages/tracking/OrderTrackingPage.vue'),
+          },
+          {
+            path: 'health',
+            name: 'health',
+            component: () => import('@/pages/health/HealthCheckPage.vue'),
+          },
+        ],
       },
       { path: '/:pathMatch(.*)*', redirect: '/' },
     ],

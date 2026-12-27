@@ -7,6 +7,27 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory } from 'vue-router'
 
+function jsonResponse(body: unknown, status = 200): Response {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    json: async () => body,
+  } as Response
+}
+
+function unauthenticatedFetch(): ReturnType<typeof vi.fn> {
+  return vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input)
+    if (url.endsWith('/api/auth/me')) {
+      return jsonResponse({ code: 40101, message: 'Login is required.', data: null }, 401)
+    }
+    if (url.endsWith('/api/health')) {
+      return jsonResponse({ code: 0, message: 'ok', data: { status: 'UP', database: 'UP' } })
+    }
+    return jsonResponse({ code: 0, message: 'ok', data: null })
+  })
+}
+
 afterEach(() => {
   vi.unstubAllGlobals()
   setLocale('en')
@@ -14,17 +35,10 @@ afterEach(() => {
 })
 
 describe('application shell and routing', () => {
-  it('switches the rendered health check from English to Chinese', async () => {
+  it('renders the operational home and switches the interface language', async () => {
     localStorage.clear()
     setLocale('en')
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => ({
-        ok: true,
-        status: 200,
-        json: async () => ({ code: 0, data: { status: 'UP', database: 'UP' } }),
-      })),
-    )
+    vi.stubGlobal('fetch', unauthenticatedFetch())
 
     const router = createAppRouter(createMemoryHistory())
     await router.push('/')
@@ -37,25 +51,42 @@ describe('application shell and routing', () => {
     })
     await flushPromises()
 
-    expect(wrapper.text()).toContain('API and database reachable')
+    expect(wrapper.text()).toContain('Choose a workspace')
+    expect(wrapper.text()).toContain('Sign in to continue')
     expect(wrapper.get('a').attributes('href')).toBe('#main-content')
 
     const englishButton = wrapper.findAll('button').find((button) => button.text() === 'EN')
     const chineseButton = wrapper.findAll('button').find((button) => button.text() === '中文')
 
-    expect(englishButton).toBeDefined()
-    expect(chineseButton).toBeDefined()
     expect(englishButton?.attributes('aria-pressed')).toBe('true')
     expect(chineseButton?.attributes('aria-pressed')).toBe('false')
 
     await chineseButton?.trigger('click')
     await flushPromises()
 
-    expect(wrapper.text()).toContain('API 与数据库连接正常')
-    expect(wrapper.text()).toContain('MySQL 8.4')
+    expect(wrapper.text()).toContain('选择工作区')
+    expect(wrapper.text()).toContain('登录后继续')
     expect(englishButton?.attributes('aria-pressed')).toBe('false')
     expect(chineseButton?.attributes('aria-pressed')).toBe('true')
     expect(document.documentElement.lang).toBe('zh-CN')
+  })
+
+  it('keeps the runtime health check on /health and localizes it', async () => {
+    vi.stubGlobal('fetch', unauthenticatedFetch())
+
+    const router = createAppRouter(createMemoryHistory())
+    await router.push('/health')
+    await router.isReady()
+
+    const wrapper = mount(App, {
+      global: {
+        plugins: [router, [VueQueryPlugin, { queryClient: createAppQueryClient() }]],
+      },
+    })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('API and database reachable')
+    expect(wrapper.text()).toContain('MySQL 8.4')
   })
 
   it('redirects an unknown path to the shell home route', async () => {
