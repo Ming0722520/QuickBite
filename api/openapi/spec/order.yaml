@@ -1,0 +1,82 @@
+paths:
+  /api/orders:
+    get:
+      tags:
+        - Customer Orders
+      summary: 获取当前顾客订单列表
+      description: |
+        仅返回当前登录顾客账号下的全部订单摘要，按下单时间倒序排列。
+        列表包含待付款、已付款、履约中、已送达和已取消订单，顾客无需手动输入订单 ID。
+      operationId: listCustomerOrders
+      responses:
+        '200':
+          description: 当前顾客订单列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CustomerOrderListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+components:
+  schemas:
+    CustomerOrderSummary:
+      type: object
+      required:
+        - orderId
+        - storeId
+        - storeName
+        - status
+        - totalAmount
+        - itemCount
+        - deliveryAddress
+        - createdAt
+        - updatedAt
+      properties:
+        orderId:
+          type: integer
+          format: int64
+        storeId:
+          type: integer
+          format: int64
+        storeName:
+          type: string
+          description: 下单门店名称。
+        status:
+          $ref: '#/components/schemas/OrderStatus'
+        totalAmount:
+          type: number
+          format: double
+          minimum: 0
+        itemCount:
+          type: integer
+          minimum: 0
+          description: 订单菜品总件数，按明细 quantity 求和。
+        deliveryAddress:
+          type: string
+          description: 下单时的收货地址快照。
+        paidAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: 付款时间；未付款时为 null。
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    CustomerOrderListResponse:
+      allOf:
+        - $ref: '#/components/schemas/SuccessMeta'
+        - type: object
+          required:
+            - data
+          properties:
+            data:
+              type: array
+              items:
+                $ref: '#/components/schemas/CustomerOrderSummary'
