@@ -9,7 +9,8 @@
   - `V2__add_constraints.sql`：主键、`AUTO_INCREMENT`、外键、唯一约束与
     `CHECK` 约束；
   - `V3__create_indexes.sql`：按真实查询谓词建立的组合索引；
-  - `V4__seed_data.sql`：英文演示数据与动态时间。
+  - `V4__seed_data.sql`：英文演示数据与动态时间；
+  - `V5__use_phone_as_user_identifier.sql`：电话号码设为必填唯一标识，邮箱改为可空且不再唯一。
 - `docs/database/ldm.png`、`docs/database/pdm.png`：数据库逻辑模型与物理模型。
 
 ## 启动数据库
@@ -44,7 +45,7 @@ docker compose exec -T mysql \
   < backend/src/main/resources/db/migration/V1__create_tables.sql
 ```
 
-其余 `V2-V4` 使用相同方式依次执行。
+其余 `V2-V5` 使用相同方式依次执行。
 
 ## V3 索引验证
 

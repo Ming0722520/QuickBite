@@ -1,6 +1,8 @@
 import { computed, readonly, ref, type ComputedRef, type Ref } from 'vue'
 import { messages, type Locale, type MessageTexts } from './messages'
 
+export type { Locale, MessageDictionary, MessageTexts } from './messages'
+
 const LOCALE_STORAGE_KEY = 'quickbite-locale'
 
 export function parseLocale(value: unknown): Locale | null {

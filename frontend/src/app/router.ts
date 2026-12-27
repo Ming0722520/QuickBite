@@ -19,6 +19,31 @@ export function createAppRouter(history?: RouterHistory): Router {
           { path: 'checkout', name: 'checkout', component: CheckoutPage },
           { path: 'pay/:orderId', name: 'pay', component: CashierPage },
           { path: 'orders', name: 'orders', component: OrdersPage },
+          {
+            path: 'login',
+            name: 'login',
+            component: () => import('@/pages/auth/LoginPage.vue'),
+          },
+          {
+            path: 'merchant/orders',
+            name: 'merchant-orders',
+            component: () => import('@/pages/merchant/MerchantOrdersPage.vue'),
+          },
+          {
+            path: 'courier',
+            name: 'courier',
+            component: () => import('@/pages/courier/CourierPage.vue'),
+          },
+          {
+            path: 'orders/:id',
+            name: 'order-tracking',
+            component: () => import('@/pages/tracking/OrderTrackingPage.vue'),
+          },
+          {
+            path: 'health',
+            name: 'health',
+            component: () => import('@/pages/health/HealthCheckPage.vue'),
+          },
         ],
       },
       { path: '/:pathMatch(.*)*', redirect: '/' },

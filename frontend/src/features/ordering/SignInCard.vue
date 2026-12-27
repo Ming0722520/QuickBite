@@ -9,7 +9,7 @@ import { useOrderingLabels } from './labels'
 const emit = defineEmits<{ signedIn: [] }>()
 const labels = useOrderingLabels()
 const id = useId()
-const email = ref('')
+const phone = ref('')
 const password = ref('')
 const errorMessage = ref('')
 const { mutateAsync: login, isPending } = useLoginMutation()
@@ -17,13 +17,13 @@ const { mutateAsync: login, isPending } = useLoginMutation()
 async function submit(): Promise<void> {
   if (isPending.value) return
   errorMessage.value = ''
-  const trimmedEmail = email.value.trim()
-  if (!trimmedEmail || !password.value) {
+  const trimmedPhone = phone.value.trim()
+  if (!trimmedPhone || !password.value) {
     errorMessage.value = labels.value.signInMissing
     return
   }
   try {
-    await login({ email: trimmedEmail, password: password.value })
+    await login({ phone: trimmedPhone, password: password.value })
     password.value = ''
     emit('signedIn')
   } catch (error) {
@@ -42,13 +42,13 @@ async function submit(): Promise<void> {
 
     <form class="mt-4 flex flex-col gap-3" @submit.prevent="submit">
       <div class="flex flex-col gap-1">
-        <label :for="`${id}-email`" class="text-sm font-medium">{{ labels.emailLabel }}</label>
+        <label :for="`${id}-phone`" class="text-sm font-medium">{{ labels.phoneLabel }}</label>
         <Input
-          :id="`${id}-email`"
-          v-model="email"
-          type="email"
-          autocomplete="username"
-          :placeholder="labels.emailPlaceholder"
+          :id="`${id}-phone`"
+          v-model="phone"
+          type="tel"
+          autocomplete="tel"
+          :placeholder="labels.phonePlaceholder"
         />
       </div>
       <div class="flex flex-col gap-1">

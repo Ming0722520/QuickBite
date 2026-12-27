@@ -10,7 +10,9 @@ import * as api from './api'
  */
 export const orderingKeys = {
   all: ['ordering'] as const,
-  session: ['ordering', 'session'] as const,
+  // Shared with `features/auth` (`authQueryKeys.current`) so the shell header,
+  // the /login page and the ordering sign-in card all observe one session cache.
+  session: ['auth', 'current'] as const,
   storesRoot: ['ordering', 'stores'] as const,
   stores: (city: string, keyword: string) => ['ordering', 'stores', { city, keyword }] as const,
   storeMenuRoot: ['ordering', 'menu'] as const,

@@ -9,6 +9,7 @@
  * - GET /api/orders、GET /api/orders/checkout-preview、GET /api/orders/501 均返回 200。
  * - POST /api/orders/501/pay 与 /cancel 分别返回 PAID 与 CANCELLED 快照。
  * - 403、409 与畸形请求分别映射为对应 HTTP 状态和错误信封。
+ * - 未登录访问订单一律返回 401 错误信封且不触碰订单服务。
  *
  * 测试过程：
  * 1. 通过 @WebMvcTest 只加载 OrderController 与 Spring MVC 基础设施。
@@ -19,13 +20,16 @@ package com.quickbite.modules.order.internal;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.quickbite.modules.auth.AuthService;
+import com.quickbite.modules.auth.internal.AuthException;
 import com.quickbite.modules.order.OrderDetail;
 import com.quickbite.modules.order.OrderLine;
 import com.quickbite.modules.order.OrderStateService;
@@ -65,6 +69,21 @@ class OrderControllerTest {
     @BeforeEach
     void setUpAuthentication() {
         when(authService.requireCustomerId(any())).thenReturn(CUSTOMER_ID);
+    }
+
+    /** 未登录访问订单列表必须返回 401 错误信封且不触碰订单服务。 */
+    @Test
+    void mapsAuthenticationFailureTo401Envelope() throws Exception {
+        when(authService.requireCustomerId(any()))
+                .thenThrow(AuthException.unauthorized("Login is required."));
+
+        mockMvc.perform(get("/api/orders"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.code").value(40100))
+                .andExpect(jsonPath("$.message").value("Login is required."));
+
+        verifyNoInteractions(orderService, orderStateService);
     }
 
     /** 锁单接口必须返回 201 与待支付订单快照。 */

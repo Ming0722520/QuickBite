@@ -1,6 +1,7 @@
 import App from '@/app/App.vue'
 import { createAppQueryClient } from '@/app/query-client'
 import { createAppRouter } from '@/app/router'
+import type { OrderDetail } from '@/shared/api/generated/models'
 import { setLocale } from '@/shared/i18n'
 import { VueQueryPlugin } from '@tanstack/vue-query'
 import { flushPromises, mount } from '@vue/test-utils'
@@ -100,6 +101,27 @@ describe('application shell and routing', () => {
     expect(document.documentElement.lang).toBe('zh-CN')
   })
 
+  it('keeps the runtime health check on /health and localizes it', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input)
+        if (url.endsWith('/api/auth/me')) {
+          return jsonResponse({ code: 40101, message: 'Login is required.', data: null }, 401)
+        }
+        if (url.endsWith('/api/health')) {
+          return jsonResponse({ code: 0, message: 'ok', data: { status: 'UP', database: 'UP' } })
+        }
+        return jsonResponse({ code: 0, message: 'ok', data: null })
+      }),
+    )
+
+    const { wrapper } = await mountApp('/health')
+
+    expect(wrapper.text()).toContain('API and database reachable')
+    expect(wrapper.text()).toContain('MySQL 8.4')
+  })
+
   it('redirects an unknown path to the shell home route', async () => {
     const router = createAppRouter(createMemoryHistory())
 
@@ -130,5 +152,75 @@ describe('application shell and routing', () => {
     await router.push('/pay/not-a-number')
     await flushPromises()
     expect(wrapper.text()).toContain('Order not found')
+  })
+
+  it('opens the signed-in customer order history from the shell navigation', async () => {
+    const order: OrderDetail = {
+      orderId: 1010,
+      storeId: 1,
+      storeName: 'QuickBite Central Kitchen',
+      status: 'READY',
+      contactName: 'Alex Morgan',
+      contactPhone: '13800001001',
+      deliveryAddress: '88 West Nanjing Road, Apt 602, Shanghai',
+      remark: null,
+      totalAmount: 50,
+      paymentMethod: 'WALLET',
+      paidAt: '2026-12-27T04:58:00Z',
+      createdAt: '2026-12-27T04:55:00Z',
+      updatedAt: '2026-12-27T05:00:00Z',
+      items: [
+        {
+          itemId: 1,
+          itemName: 'Herb Chicken Rice',
+          unitPrice: 25,
+          quantity: 2,
+          lineTotal: 50,
+        },
+      ],
+    }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input)
+        if (url === '/api/auth/me') {
+          return jsonResponse({
+            code: 0,
+            message: 'ok',
+            data: {
+              userId: 1,
+              email: null,
+              fullName: 'Alex Morgan',
+              phone: '13800001001',
+              role: 'CUSTOMER',
+            },
+          })
+        }
+        if (url === '/api/stores') {
+          return jsonResponse({ code: 0, message: 'ok', data: storeSearchData })
+        }
+        if (url === '/api/orders') {
+          return jsonResponse({ code: 0, message: 'ok', data: [order] })
+        }
+        throw new Error(`Unexpected request: ${url}`)
+      }),
+    )
+
+    const { router, wrapper } = await mountApp('/')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Alex Morgan')
+    const ordersLink = wrapper.findAll('a').find((link) => link.attributes('href') === '/orders')
+    expect(ordersLink).toBeDefined()
+
+    await router.push('/orders')
+    await flushPromises()
+
+    await vi.waitFor(() => {
+      expect(router.currentRoute.value.name).toBe('orders')
+      expect(wrapper.text()).toContain('#1010')
+      expect(wrapper.text()).toContain('QuickBite Central Kitchen')
+      expect(wrapper.text()).toContain('Herb Chicken Rice')
+    })
   })
 })

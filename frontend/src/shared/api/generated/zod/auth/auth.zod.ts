@@ -15,54 +15,148 @@
 import * as zod from 'zod'
 
 /**
- * 在同一事务内写入 `app_user` 与初始 `courier` 档案，成功后直接绑定 `HttpSession`。
- * 当前版本仅支持 `role=COURIER`，且必须提供初始 `vehicleType`；其他角色返回 `400`。
- * 邮箱重复返回 `409`。
- * @summary 注册骑手账户并建立登录会话
+ * 支持 `CUSTOMER`、`MERCHANT`、`COURIER` 三种角色自助注册，成功后直接绑定 `HttpSession`。
+ * 顾客只写 `app_user`；骑手同事务初始化 `courier`，且必须提供 `vehicleType`；
+ * 商家同事务创建首店与 `merchant_store` 授权，且必须提供首店必填字段。
+ * 手机号是必填的唯一登录标识；缺少角色专属字段或角色非法返回 `400`，
+ * 手机号重复返回 `409`。邮箱可选且不参与登录。
+ * @summary 注册三角色账户并建立登录会话
  */
-export const registerCourierBodyEmailMax = 120
+export const registerAccountBodyEmailMax = 120
 
-export const registerCourierBodyPasswordMin = 8
-export const registerCourierBodyPasswordMax = 72
+export const registerAccountBodyPasswordMin = 8
+export const registerAccountBodyPasswordMax = 72
 
-export const registerCourierBodyFullNameMin = 1
-export const registerCourierBodyFullNameMax = 80
+export const registerAccountBodyFullNameMin = 1
+export const registerAccountBodyFullNameMax = 80
 
-export const registerCourierBodyPhoneMax = 30
+export const registerAccountBodyPhoneMin = 1
+export const registerAccountBodyPhoneMax = 30
 
-export const RegisterCourierBody = zod.object({
+export const registerAccountBodyStoreNameMin = 1
+export const registerAccountBodyStoreNameMax = 120
+
+export const registerAccountBodyStoreCityMin = 1
+export const registerAccountBodyStoreCityMax = 60
+
+export const registerAccountBodyStoreAddressMin = 1
+export const registerAccountBodyStoreAddressMax = 255
+
+export const registerAccountBodyStorePhoneMin = 1
+export const registerAccountBodyStorePhoneMax = 30
+
+export const registerAccountBodyStoreOpeningHoursMin = 1
+export const registerAccountBodyStoreOpeningHoursMax = 80
+
+export const registerAccountBodyStoreCuisineTypeMax = 60
+
+export const registerAccountBodyStoreDescriptionMax = 500
+
+export const RegisterAccountBody = zod.object({
   email: zod
     .email()
-    .max(registerCourierBodyEmailMax)
-    .describe('登录邮箱；服务端去除首尾空白并转为小写，重复返回 409。'),
+    .max(registerAccountBodyEmailMax)
+    .nullish()
+    .describe('可选联系邮箱；空白值写为 null，不参与登录和唯一性校验。'),
   password: zod
     .string()
-    .min(registerCourierBodyPasswordMin)
-    .max(registerCourierBodyPasswordMax)
+    .min(registerAccountBodyPasswordMin)
+    .max(registerAccountBodyPasswordMax)
     .describe('明文密码，服务端使用 BCrypt 存储哈希。'),
-  fullName: zod.string().min(registerCourierBodyFullNameMin).max(registerCourierBodyFullNameMax),
+  fullName: zod.string().min(registerAccountBodyFullNameMin).max(registerAccountBodyFullNameMax),
   phone: zod
     .string()
-    .max(registerCourierBodyPhoneMax)
-    .nullish()
-    .describe('联系电话，可省略或传空字符串；空值写入 NULL。'),
+    .min(registerAccountBodyPhoneMin)
+    .max(registerAccountBodyPhoneMax)
+    .describe('必填的唯一登录手机号；重复返回 409。'),
   role: zod
     .enum(['CUSTOMER', 'MERCHANT', 'COURIER'])
     .describe('用户角色，与 `app_user.role` 和 Session 角色一致。'),
-  vehicleType: zod.enum(['BICYCLE', 'EBIKE', 'MOTORCYCLE']).describe('骑手车型枚举。'),
+  vehicleType: zod
+    .enum(['BICYCLE', 'EBIKE', 'MOTORCYCLE'])
+    .describe('骑手车型枚举。')
+    .optional()
+    .describe('初始车型；仅 `COURIER` 注册时必填。'),
+  storeName: zod
+    .string()
+    .min(registerAccountBodyStoreNameMin)
+    .max(registerAccountBodyStoreNameMax)
+    .optional()
+    .describe('首店名称；仅 `MERCHANT` 注册时必填。'),
+  storeCity: zod
+    .string()
+    .min(registerAccountBodyStoreCityMin)
+    .max(registerAccountBodyStoreCityMax)
+    .optional()
+    .describe('首店所在城市；仅 `MERCHANT` 注册时必填。'),
+  storeAddress: zod
+    .string()
+    .min(registerAccountBodyStoreAddressMin)
+    .max(registerAccountBodyStoreAddressMax)
+    .optional()
+    .describe('首店街道地址；仅 `MERCHANT` 注册时必填。'),
+  storePhone: zod
+    .string()
+    .min(registerAccountBodyStorePhoneMin)
+    .max(registerAccountBodyStorePhoneMax)
+    .optional()
+    .describe('首店联系电话；仅 `MERCHANT` 注册时必填。'),
+  storeOpeningHours: zod
+    .string()
+    .min(registerAccountBodyStoreOpeningHoursMin)
+    .max(registerAccountBodyStoreOpeningHoursMax)
+    .optional()
+    .describe('首店营业时间；仅 `MERCHANT` 注册时必填。'),
+  storeCuisineType: zod
+    .string()
+    .max(registerAccountBodyStoreCuisineTypeMax)
+    .nullish()
+    .describe('首店菜系，可省略。'),
+  storeDescription: zod
+    .string()
+    .max(registerAccountBodyStoreDescriptionMax)
+    .nullish()
+    .describe('首店简介，可省略。'),
 })
 
 /**
- * 使用 BCrypt 校验邮箱与密码，成功后重建 `HttpSession` 并写入当前用户快照。
+ * 使用 BCrypt 校验手机号与密码，成功后重建 `HttpSession` 并写入当前用户快照。
  * 凭证错误统一返回 `401`。
- * @summary 邮箱密码登录
+ * @summary 手机号密码登录
  */
-export const loginBodyEmailMax = 120
+export const loginBodyPhoneMin = 1
+export const loginBodyPhoneMax = 30
 
 export const loginBodyPasswordMin = 1
 export const loginBodyPasswordMax = 72
 
 export const LoginBody = zod.object({
-  email: zod.email().max(loginBodyEmailMax),
+  phone: zod.string().min(loginBodyPhoneMin).max(loginBodyPhoneMax).describe('唯一登录手机号。'),
   password: zod.string().min(loginBodyPasswordMin).max(loginBodyPasswordMax),
 })
+
+/**
+ * 部分更新当前 Session 用户的姓名和唯一登录手机号。字段省略时保持原值；
+ * 手机号必须非空且不能与其他账户重复。
+ * @summary 更新当前登录用户资料
+ */
+export const updateCurrentUserBodyFullNameMin = 1
+export const updateCurrentUserBodyFullNameMax = 80
+
+export const updateCurrentUserBodyPhoneMax = 30
+
+export const UpdateCurrentUserBody = zod
+  .object({
+    fullName: zod
+      .string()
+      .min(updateCurrentUserBodyFullNameMin)
+      .max(updateCurrentUserBodyFullNameMax)
+      .optional()
+      .describe('新姓名；省略时保持原值。'),
+    phone: zod
+      .string()
+      .max(updateCurrentUserBodyPhoneMax)
+      .nullish()
+      .describe('新唯一登录手机号；省略或 `null` 时保持原值，空字符串返回 400。'),
+  })
+  .describe('当前用户资料部分更新；两个字段均可省略。')

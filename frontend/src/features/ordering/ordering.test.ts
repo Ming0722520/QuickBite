@@ -38,7 +38,7 @@ const customer = {
   userId: 1,
   email: 'customer@quickbite.test',
   fullName: 'Alex Morgan',
-  phone: null,
+  phone: '13800001001',
   role: 'CUSTOMER',
 }
 

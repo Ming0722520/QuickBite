@@ -25,8 +25,8 @@ export interface OrderingLabels {
   signInTitle: string
   signInDescription: string
   signInMissing: string
-  emailLabel: string
-  emailPlaceholder: string
+  phoneLabel: string
+  phonePlaceholder: string
   passwordLabel: string
   signInAction: string
   signInPending: string
@@ -199,20 +199,20 @@ export const orderingLabels: Record<'en' | 'zh', OrderingLabels> = {
 
     signInTitle: 'Sign in to order',
     signInDescription: 'Use a customer account to keep a cart, check out and pay for your orders.',
-    signInMissing: 'Enter your email and password to sign in.',
-    emailLabel: 'Email',
-    emailPlaceholder: 'you@example.com',
+    signInMissing: 'Enter your phone number and password to sign in.',
+    phoneLabel: 'Phone number',
+    phonePlaceholder: '13800001001',
     passwordLabel: 'Password',
     signInAction: 'Sign in',
     signInPending: 'Signing in',
-    signInError: 'Sign-in failed. Check your email and password.',
+    signInError: 'Sign-in failed. Check your phone number and password.',
     signOut: 'Sign out',
     signedInAs: 'Signed in as {name}',
     customerOnlyTitle: 'Customer account required',
     customerOnlyDescription:
       'Ordering pages are available to customer accounts. Switch to a customer account to continue.',
     switchAccount: 'Switch account',
-    demoHint: 'Demo customer: customer@quickbite.test / demo1234',
+    demoHint: 'Demo customer: 13800001001 / demo1234',
 
     statusPendingPayment: 'Pending payment',
     statusPaid: 'Paid',
@@ -378,19 +378,19 @@ export const orderingLabels: Record<'en' | 'zh', OrderingLabels> = {
 
     signInTitle: '登录后点餐',
     signInDescription: '请使用顾客账号保存购物车、结算并支付订单。',
-    signInMissing: '请输入邮箱和密码后再登录。',
-    emailLabel: '邮箱',
-    emailPlaceholder: 'you@example.com',
+    signInMissing: '请输入手机号和密码后再登录。',
+    phoneLabel: '手机号',
+    phonePlaceholder: '13800001001',
     passwordLabel: '密码',
     signInAction: '登录',
     signInPending: '正在登录',
-    signInError: '登录失败，请检查邮箱和密码。',
+    signInError: '登录失败，请检查手机号和密码。',
     signOut: '退出登录',
     signedInAs: '已登录：{name}',
     customerOnlyTitle: '需要顾客账号',
     customerOnlyDescription: '点餐页面仅限顾客账号使用，请切换为顾客账号后继续。',
     switchAccount: '切换账号',
-    demoHint: '演示顾客：customer@quickbite.test / demo1234',
+    demoHint: '演示顾客：13800001001 / demo1234',
 
     statusPendingPayment: '待付款',
     statusPaid: '已付款',

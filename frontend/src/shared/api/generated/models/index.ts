@@ -14,6 +14,7 @@
  */
 
 export * from './addressOption.ts'
+export * from './authProfileUpdateRequest.ts'
 export * from './authUser.ts'
 export * from './authUserResponse.ts'
 export * from './badRequestResponse.ts'

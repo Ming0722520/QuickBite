@@ -12,7 +12,13 @@
  *
  * OpenAPI spec version: 0.6.0
  */
-import type { AuthUserResponse, LoginRequest, LogoutResponse, RegisterRequest } from '../../models'
+import type {
+  AuthProfileUpdateRequest,
+  AuthUserResponse,
+  LoginRequest,
+  LogoutResponse,
+  RegisterRequest,
+} from '../../models'
 
 import { apiRequest } from '../../../request.ts'
 
@@ -51,21 +57,23 @@ const getHeaders = (
   >
 }
 
-export const getRegisterCourierUrl = () => {
+export const getRegisterAccountUrl = () => {
   return `/api/auth/register`
 }
 
 /**
- * 在同一事务内写入 `app_user` 与初始 `courier` 档案，成功后直接绑定 `HttpSession`。
- * 当前版本仅支持 `role=COURIER`，且必须提供初始 `vehicleType`；其他角色返回 `400`。
- * 邮箱重复返回 `409`。
- * @summary 注册骑手账户并建立登录会话
+ * 支持 `CUSTOMER`、`MERCHANT`、`COURIER` 三种角色自助注册，成功后直接绑定 `HttpSession`。
+ * 顾客只写 `app_user`；骑手同事务初始化 `courier`，且必须提供 `vehicleType`；
+ * 商家同事务创建首店与 `merchant_store` 授权，且必须提供首店必填字段。
+ * 手机号是必填的唯一登录标识；缺少角色专属字段或角色非法返回 `400`，
+ * 手机号重复返回 `409`。邮箱可选且不参与登录。
+ * @summary 注册三角色账户并建立登录会话
  */
-export const registerCourier = async (
+export const registerAccount = async (
   registerRequest: RegisterRequest,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<AuthUserResponse> => {
-  return apiRequest<AuthUserResponse>(getRegisterCourierUrl(), {
+  return apiRequest<AuthUserResponse>(getRegisterAccountUrl(), {
     ...options,
     method: 'POST',
     headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
@@ -78,9 +86,9 @@ export const getLoginUrl = () => {
 }
 
 /**
- * 使用 BCrypt 校验邮箱与密码，成功后重建 `HttpSession` 并写入当前用户快照。
+ * 使用 BCrypt 校验手机号与密码，成功后重建 `HttpSession` 并写入当前用户快照。
  * 凭证错误统一返回 `401`。
- * @summary 邮箱密码登录
+ * @summary 手机号密码登录
  */
 export const login = async (
   loginRequest: LoginRequest,
@@ -125,5 +133,26 @@ export const getCurrentUser = async (
   return apiRequest<AuthUserResponse>(getGetCurrentUserUrl(), {
     ...options,
     method: 'GET',
+  })
+}
+
+export const getUpdateCurrentUserUrl = () => {
+  return `/api/auth/me`
+}
+
+/**
+ * 部分更新当前 Session 用户的姓名和唯一登录手机号。字段省略时保持原值；
+ * 手机号必须非空且不能与其他账户重复。
+ * @summary 更新当前登录用户资料
+ */
+export const updateCurrentUser = async (
+  authProfileUpdateRequest: AuthProfileUpdateRequest,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<AuthUserResponse> => {
+  return apiRequest<AuthUserResponse>(getUpdateCurrentUserUrl(), {
+    ...options,
+    method: 'PATCH',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(authProfileUpdateRequest),
   })
 }
